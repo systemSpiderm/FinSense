@@ -1,0 +1,95 @@
+{
+  "tickers": [
+    "AAPL",
+    "MSFT",
+    "AMZN",
+    "TSLA",
+    "NVDA"
+  ],
+  "date_range": {
+    "start": "2018-01-31",
+    "end": "2023-10-27"
+  },
+  "market_features_rows": 7230,
+  "market_features_columns": [
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "amount",
+    "turnover",
+    "ticker",
+    "return_1d",
+    "log_return_1d",
+    "return_5d",
+    "return_10d",
+    "high_low_pct",
+    "close_open_pct",
+    "ma_5",
+    "ma_10",
+    "ma_20",
+    "ema_12",
+    "ema_26",
+    "close_to_ma5",
+    "close_to_ma10",
+    "close_to_ma20",
+    "macd",
+    "macd_signal",
+    "macd_hist",
+    "rsi_14",
+    "bb_upper",
+    "bb_lower",
+    "bb_width",
+    "bb_pos",
+    "volume_ratio_5d",
+    "realized_vol_5d",
+    "realized_vol_10d",
+    "realized_vol_20d",
+    "parkinson_vol_10d",
+    "news_count",
+    "target_return_1d",
+    "target_trend_1d",
+    "target_vol_5d"
+  ],
+  "aligned_news_rows": 14607,
+  "non_trading_day_news_ratio": 0.0757,
+  "per_ticker_stats": {
+    "AAPL": {
+      "trading_days": 1446,
+      "news_coverage_ratio": 0.9046,
+      "avg_daily_news": 2.56,
+      "up_trend_ratio": 0.5332,
+      "mean_target_vol_5d": 0.3012
+    },
+    "AMZN": {
+      "trading_days": 1446,
+      "news_coverage_ratio": 0.8935,
+      "avg_daily_news": 2.5,
+      "up_trend_ratio": 0.5277,
+      "mean_target_vol_5d": 0.3074
+    },
+    "MSFT": {
+      "trading_days": 1446,
+      "news_coverage_ratio": 0.7497,
+      "avg_daily_news": 1.7,
+      "up_trend_ratio": 0.5367,
+      "mean_target_vol_5d": 0.2956
+    },
+    "NVDA": {
+      "trading_days": 1446,
+      "news_coverage_ratio": 0.5533,
+      "avg_daily_news": 1.01,
+      "up_trend_ratio": 0.5332,
+      "mean_target_vol_5d": 0.491
+    },
+    "TSLA": {
+      "trading_days": 1446,
+      "news_coverage_ratio": 0.8769,
+      "avg_daily_news": 2.21,
+      "up_trend_ratio": 0.5201,
+      "mean_target_vol_5d": 0.5562
+    }
+  }
+}
