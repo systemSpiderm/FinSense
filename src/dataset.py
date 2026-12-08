@@ -11,6 +11,8 @@ Design notes
   ``target_vol_5d`` is built from returns ``t+1 .. t+5``, splitting on ``t``
   alone would let the last five training labels peek into the validation
   period.
+* Validation/test forecast dates must also follow the preceding cutoff.
+  Boundary samples whose forward labels cross a cutoff are purged.
 * Feature scalers and the volatility target are standardised with training
   statistics only; the fitted statistics are stored inside the checkpoint so
   inference reproduces the exact same transform.
@@ -145,6 +147,7 @@ def add_market_context(df: pd.DataFrame, window: int = 20) -> pd.DataFrame:
 def load_panel(
     csv_dir: str | Path,
     use_sentiment: bool = True,
+    use_decay: bool = True,
 ) -> pd.DataFrame:
     """Load, merge and validate the Member 1 + Member 2 panels."""
     csv_dir = Path(csv_dir)
@@ -174,6 +177,8 @@ def load_panel(
         df = market
 
     df = add_derived_features(df, use_sentiment=use_sentiment)
+    if use_sentiment and not use_decay:
+        df[SENTIMENT_FEATURES[4:]] = 0.0
     df = add_market_context(df)
     df = df.sort_values(["ticker", "date"]).reset_index(drop=True)
 
@@ -226,12 +231,22 @@ def build_sample_index(
     train_end: str = "2021-12-31",
     val_end: str = "2022-12-31",
     horizon: int = FORWARD_HORIZON,
+    purge_boundaries: bool = True,
+    test_end: Optional[str] = None,
 ) -> List[SampleRef]:
-    """Enumerate every valid window and tag it with its 'realised' split."""
+    """Enumerate windows and purge samples spanning split boundaries.
+
+    ``purge_boundaries=False`` reproduces historical checkpoints. New training
+    requires the forecast date to follow the previous split cutoff as well as
+    the complete label to fall within the current split.
+    """
     if seq_len < 2:
         raise ValueError("seq_len must be at least 2")
     train_end_ts = pd.Timestamp(train_end)
     val_end_ts = pd.Timestamp(val_end)
+    test_end_ts = pd.Timestamp(test_end) if test_end else None
+    if test_end_ts is not None and test_end_ts <= val_end_ts:
+        raise ValueError("test_end must be later than val_end")
     if train_end_ts >= val_end_ts:
         raise ValueError("train_end must be earlier than val_end")
 
@@ -245,6 +260,15 @@ def build_sample_index(
             if realised_pos >= n:
                 break  # label horizon runs past the end of the series
             realised = pd.Timestamp(dates[realised_pos])
+            if test_end_ts is not None and realised > test_end_ts:
+                continue
+            split = _assign_split(realised, train_end_ts, val_end_ts)
+            # A forecast must occur after all labels used to fit/select its model.
+            if purge_boundaries and (
+                (split == "val" and pd.Timestamp(dates[i]) <= train_end_ts)
+                or (split == "test" and pd.Timestamp(dates[i]) <= val_end_ts)
+            ):
+                continue
             samples.append(
                 SampleRef(
                     ticker=str(ticker),
@@ -252,7 +276,7 @@ def build_sample_index(
                     end=int(positions[i]),
                     date=pd.Timestamp(dates[i]),
                     realised=realised,
-                    split=_assign_split(realised, train_end_ts, val_end_ts),
+                    split=split,
                 )
             )
     if not samples:
@@ -465,15 +489,19 @@ def build_datasets(
     val_end: str = "2022-12-31",
     use_sentiment: bool = True,
     scaler: Optional[FeatureScaler] = None,
+    use_decay: bool = True,
+    purge_boundaries: bool = True,
+    test_end: Optional[str] = None,
 ) -> DatasetBundle:
     """Load the panel, build windows and fit scalers on the training slice only.
 
     ``scaler`` lets inference reuse the statistics stored in a checkpoint
     instead of refitting on whatever data happens to be on disk.
     """
-    df = load_panel(csv_dir, use_sentiment=use_sentiment)
+    df = load_panel(csv_dir, use_sentiment=use_sentiment, use_decay=use_decay)
     samples = build_sample_index(
-        df, seq_len=seq_len, train_end=train_end, val_end=val_end
+        df, seq_len=seq_len, train_end=train_end, val_end=val_end,
+        purge_boundaries=purge_boundaries, test_end=test_end,
     )
     if scaler is None:
         scaler = FeatureScaler.fit(df, train_end=train_end, use_sentiment=use_sentiment)
@@ -500,6 +528,9 @@ def build_datasets(
         "market_features": MARKET_FEATURES,
         "sentiment_features": SENTIMENT_FEATURES if use_sentiment else [],
         "forward_horizon": FORWARD_HORIZON,
+        "use_decay": use_decay,
+        "purge_boundaries": purge_boundaries,
+        "test_end": test_end,
         "counts": counts,
         "date_range": {
             "start": str(df["date"].min().date()),

@@ -160,10 +160,15 @@ python src/data_pipeline.py
 python src/sentiment_extractor.py
 
 # 4. 训练与评估模型 / Train & evaluate
-python src/train.py --model finsense_vol --epochs 50
+python src/run_member4.py --epochs 50
+# 已有本轮预测时可单独评估和回测
 python src/evaluate.py
 python src/backtest.py
 
 # 5. 启动可视化演示 / Launch interactive demo
 streamlit run app/streamlit_app.py
 ```
+
+Member 4 的实验协议、时间边界修正、实际结果及 Member 5 对接说明见 [评估与回测交付文档](docs/member4_evaluation.md)。
+
+扩展的多种子、跨时期实验可通过 `python src/run_robustness.py --resume` 复现，Phase 5 的英文接口与结果说明见 [English handover](docs/phase5_handover.md)。

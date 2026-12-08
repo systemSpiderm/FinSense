@@ -1,0 +1,102 @@
+{
+  "folds": [
+    {
+      "name": "test_2021",
+      "train_end": "2019-12-31",
+      "val_end": "2020-12-31",
+      "test_end": "2021-12-31"
+    },
+    {
+      "name": "test_2022",
+      "train_end": "2020-12-31",
+      "val_end": "2021-12-31",
+      "test_end": "2022-12-31"
+    },
+    {
+      "name": "test_2023",
+      "train_end": "2021-12-31",
+      "val_end": "2022-12-31",
+      "test_end": "2023-12-31"
+    }
+  ],
+  "configs": [
+    {
+      "name": "mlp",
+      "model": "mlp",
+      "extra": []
+    },
+    {
+      "name": "full",
+      "model": "finsense_vol",
+      "extra": []
+    },
+    {
+      "name": "no_attention",
+      "model": "finsense_vol",
+      "extra": [
+        "--attention",
+        "false"
+      ]
+    },
+    {
+      "name": "no_decay",
+      "model": "finsense_vol",
+      "extra": [
+        "--use-decay",
+        "false"
+      ]
+    },
+    {
+      "name": "market_only",
+      "model": "finsense_vol",
+      "extra": [
+        "--use-sentiment",
+        "false",
+        "--fusion",
+        "market_only"
+      ]
+    },
+    {
+      "name": "volatility_only",
+      "model": "finsense_vol",
+      "extra": [
+        "--task",
+        "volatility"
+      ]
+    }
+  ],
+  "seeds": [
+    17,
+    42,
+    123
+  ],
+  "epochs": 50,
+  "lr": 0.0005,
+  "patience": 12,
+  "select_metric": "rmse",
+  "lambda_vol": 5.0,
+  "block_length": 10,
+  "bootstrap_repeats": 2000,
+  "cost_bps": [
+    0,
+    10,
+    25
+  ],
+  "fixed_exposures": [
+    0.25,
+    0.5,
+    0.75
+  ],
+  "retrospective": true,
+  "environment": {
+    "python": "3.12.7",
+    "torch": "2.6.0",
+    "numpy": "1.26.4",
+    "pandas": "2.2.2"
+  },
+  "input_hashes": {
+    "aligned_news.csv": "12ee335d98c53b08ebd11ae32a3be15c851b90d35c89cdaadf35dd4d521dd7cd",
+    "market_features.csv": "b6eef1cfea2afbc878c863dd7a2cf4f18f1b8abd6e14a2c49292b05dba06d6fd",
+    "sentiment_features.csv": "f6e96d39c38b5c612afb8bdf99bb6db90726bd99b7030588985d630ba4f2d92e"
+  }
+}

@@ -34,6 +34,7 @@ def collect_predictions(
     loader: DataLoader,
     scaler,
     device: torch.device,
+    trend_prior: Optional[float] = None,
 ) -> Dict[str, object]:
     """Run the model over a loader and gather predictions plus attention."""
     model.eval()
@@ -50,6 +51,8 @@ def collect_predictions(
             out = model(market, sentiment)
 
             prob = torch.sigmoid(out["trend_logit"]).cpu().numpy().ravel()
+            if trend_prior is not None:
+                prob = np.full_like(prob, trend_prior)
             vol = scaler.inverse_target(out["vol"].cpu().numpy().ravel())
             # The loader yields the *standardised* target; report it in the same
             # original units as the prediction so downstream comparisons are valid.
@@ -123,6 +126,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         val_end=meta["val_end"],
         use_sentiment=use_sentiment,
         scaler=FeatureScaler.from_dict(payload["scaler"]),
+        use_decay=meta.get("use_decay", True),
+        purge_boundaries=meta.get("purge_boundaries", False),
+        test_end=meta.get("test_end"),
     )
     if args.split == "all":
         from torch.utils.data import ConcatDataset
@@ -132,7 +138,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         dataset = getattr(bundle, args.split)
 
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False)
-    result = collect_predictions(model, loader, bundle.scaler, device)
+    trend_prior = meta.get("train_trend_prior") if payload.get("train_args", {}).get("task") == "volatility" else None
+    result = collect_predictions(model, loader, bundle.scaler, device, trend_prior=trend_prior)
 
     # Keep the attention matrix row-aligned with the frame after sorting.
     frame: pd.DataFrame = result["frame"]
