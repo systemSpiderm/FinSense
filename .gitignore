@@ -22,3 +22,6 @@ checkpoints/
 Thumbs.db
 .vscode/
 .idea/
+
+# Training logs (regenerate with src/run_experiments.py)
+results/*.log
