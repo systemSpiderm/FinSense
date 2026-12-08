@@ -129,7 +129,7 @@ def prepare_panel(frame, market, target_vol=0.15):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--results-dir', type=Path, default=ROOT/'results'/'member4')
+    parser.add_argument('--results-dir', type=Path, default=ROOT/'results'/'member4'/'review_v2')
     parser.add_argument('--data-dir', type=Path, default=ROOT/'data'/'processed')
     parser.add_argument('--target-vol', type=float, default=0.15)
     args = parser.parse_args()

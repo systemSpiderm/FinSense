@@ -38,7 +38,7 @@ from torch.utils.data import Dataset
 #: moving averages, Bollinger bounds) are deliberately excluded: they are
 #: non-stationary and differ by orders of magnitude across tickers.  Their
 #: stationary ratio counterparts are used instead.
-MARKET_FEATURES: List[str] = [
+LEGACY_MARKET_FEATURES: List[str] = [
     "return_1d",
     "log_return_1d",
     "return_5d",
@@ -68,6 +68,25 @@ MARKET_FEATURES: List[str] = [
     "market_vol_20d",
 ]
 
+
+# Versioned input contracts preserve historical checkpoints while new experiments
+# use only next-session eligible news counts and news-free price baselines.
+FEATURE_POLICIES = ("eligible_news_v2", "legacy_v1")
+MARKET_FEATURES = [
+    "eligible_news_count_log" if name == "news_count_log" else name
+    for name in LEGACY_MARKET_FEATURES
+]
+STRICT_MARKET_FEATURES = [name for name in MARKET_FEATURES if name != "eligible_news_count_log"]
+
+
+def market_feature_columns(feature_policy: str, use_sentiment: bool) -> List[str]:
+    if feature_policy not in FEATURE_POLICIES:
+        raise ValueError(f"Unknown feature policy: {feature_policy}")
+    if feature_policy == "legacy_v1":
+        return list(LEGACY_MARKET_FEATURES)
+    return list(MARKET_FEATURES if use_sentiment else STRICT_MARKET_FEATURES)
+
+
 #: Sentiment channels produced by Member 2 plus two derived asymmetries.
 #: ``polarity`` and ``decay_net`` are the features the gated fusion relies on
 #: to separate good news from bad news instead of collapsing them to one score.
@@ -92,7 +111,9 @@ FORWARD_HORIZON = 5
 SPLIT_NAMES: Tuple[str, str, str] = ("train", "val", "test")
 
 
-def add_derived_features(df: pd.DataFrame, use_sentiment: bool = True) -> pd.DataFrame:
+def add_derived_features(
+    df: pd.DataFrame, use_sentiment: bool = True, feature_policy: str = "eligible_news_v2"
+) -> pd.DataFrame:
     """Add stationary rescaling of MACD and the derived sentiment asymmetries."""
     df = df.copy()
     close = df["close"].astype(float)
@@ -106,7 +127,13 @@ def add_derived_features(df: pd.DataFrame, use_sentiment: bool = True) -> pd.Dat
     # News counts are count data with a long right tail: log1p keeps the
     # "quiet day vs busy day" distinction without letting one news storm
     # dominate the scaled input.
-    df["news_count_log"] = np.log1p(df["news_count"].astype(float))
+    if feature_policy == "legacy_v1":
+        df["news_count_log"] = np.log1p(df["news_count"].astype(float))
+    elif use_sentiment:
+        counts = df["sentiment_news_count"].to_numpy(dtype=float)
+        if not np.isfinite(counts).all() or (counts < 0).any() or (counts != np.floor(counts)).any():
+            raise ValueError("Eligible news counts must be finite nonnegative integers")
+        df["eligible_news_count_log"] = np.log1p(counts)
 
     if use_sentiment:
         df["sentiment_polarity"] = df["sentiment_pos_mean"] - df["sentiment_neg_mean"]
@@ -148,8 +175,10 @@ def load_panel(
     csv_dir: str | Path,
     use_sentiment: bool = True,
     use_decay: bool = True,
+    feature_policy: str = "eligible_news_v2",
 ) -> pd.DataFrame:
     """Load, merge and validate the Member 1 + Member 2 panels."""
+    columns = market_feature_columns(feature_policy, use_sentiment)
     csv_dir = Path(csv_dir)
     market_path = csv_dir / "market_features.csv"
     if not market_path.exists():
@@ -176,13 +205,13 @@ def load_panel(
     else:
         df = market
 
-    df = add_derived_features(df, use_sentiment=use_sentiment)
+    df = add_derived_features(df, use_sentiment=use_sentiment, feature_policy=feature_policy)
     if use_sentiment and not use_decay:
         df[SENTIMENT_FEATURES[4:]] = 0.0
     df = add_market_context(df)
     df = df.sort_values(["ticker", "date"]).reset_index(drop=True)
 
-    needed = MARKET_FEATURES + [TARGET_TREND, TARGET_VOL, NEXT_RETURN]
+    needed = columns + [TARGET_TREND, TARGET_VOL, NEXT_RETURN]
     if use_sentiment:
         needed += SENTIMENT_FEATURES
     absent = [c for c in needed if c not in df.columns]
@@ -336,13 +365,15 @@ class FeatureScaler:
         df: pd.DataFrame,
         train_end: str,
         use_sentiment: bool = True,
+        market_features: Optional[Sequence[str]] = None,
     ) -> "FeatureScaler":
         train_rows = df[df["date"] <= pd.Timestamp(train_end)]
         if train_rows.empty:
             raise ValueError("Training slice is empty; check train_end")
 
+        columns = market_feature_columns("eligible_news_v2", use_sentiment) if market_features is None else list(market_features)
         market_mean, market_scale = cls._fit_block(
-            train_rows[MARKET_FEATURES].to_numpy(dtype=np.float64)
+            train_rows[columns].to_numpy(dtype=np.float64)
         )
         if use_sentiment:
             sentiment_mean, sentiment_scale = cls._fit_block(
@@ -391,11 +422,13 @@ class WindowDataset(Dataset):
         samples: Sequence[SampleRef],
         scaler: FeatureScaler,
         use_sentiment: bool = True,
+        market_features: Optional[Sequence[str]] = None,
     ) -> None:
         self.samples = list(samples)
         self.use_sentiment = use_sentiment
 
-        market = scaler.transform_market(df[MARKET_FEATURES].to_numpy(dtype=np.float64))
+        columns = market_feature_columns("eligible_news_v2", use_sentiment) if market_features is None else list(market_features)
+        market = scaler.transform_market(df[columns].to_numpy(dtype=np.float64))
         self._market = torch.from_numpy(market)
         if use_sentiment:
             sent = scaler.transform_sentiment(
@@ -492,19 +525,21 @@ def build_datasets(
     use_decay: bool = True,
     purge_boundaries: bool = True,
     test_end: Optional[str] = None,
+    feature_policy: str = "eligible_news_v2",
 ) -> DatasetBundle:
     """Load the panel, build windows and fit scalers on the training slice only.
 
     ``scaler`` lets inference reuse the statistics stored in a checkpoint
     instead of refitting on whatever data happens to be on disk.
     """
-    df = load_panel(csv_dir, use_sentiment=use_sentiment, use_decay=use_decay)
+    columns = market_feature_columns(feature_policy, use_sentiment)
+    df = load_panel(csv_dir, use_sentiment=use_sentiment, use_decay=use_decay, feature_policy=feature_policy)
     samples = build_sample_index(
         df, seq_len=seq_len, train_end=train_end, val_end=val_end,
         purge_boundaries=purge_boundaries, test_end=test_end,
     )
     if scaler is None:
-        scaler = FeatureScaler.fit(df, train_end=train_end, use_sentiment=use_sentiment)
+        scaler = FeatureScaler.fit(df, train_end=train_end, use_sentiment=use_sentiment, market_features=columns)
 
         # Target statistics come from training *samples* and must be fitted
         # before the datasets transform the target column.
@@ -515,7 +550,9 @@ def build_datasets(
         scaler.target_mean = float(train_targets.mean())
         scaler.target_scale = float(train_targets.std()) or 1.0
 
-    full = WindowDataset(df, samples, scaler, use_sentiment=use_sentiment)
+    if len(scaler.market_mean) != len(columns):
+        raise ValueError("Scaler dimension does not match the checkpoint feature contract")
+    full = WindowDataset(df, samples, scaler, use_sentiment=use_sentiment, market_features=columns)
     counts = {name: sum(1 for s in samples if s.split == name) for name in SPLIT_NAMES}
     if counts["train"] == 0 or counts["val"] == 0 or counts["test"] == 0:
         raise ValueError(f"Empty split detected: {counts}")
@@ -525,7 +562,9 @@ def build_datasets(
         "train_end": train_end,
         "val_end": val_end,
         "use_sentiment": use_sentiment,
-        "market_features": MARKET_FEATURES,
+        "market_features": columns,
+        "feature_policy": feature_policy,
+        "news_count_source": ("news_count" if feature_policy == "legacy_v1" else "sentiment_news_count" if use_sentiment else None),
         "sentiment_features": SENTIMENT_FEATURES if use_sentiment else [],
         "forward_horizon": FORWARD_HORIZON,
         "use_decay": use_decay,

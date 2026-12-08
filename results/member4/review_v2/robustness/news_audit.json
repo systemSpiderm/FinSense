@@ -1,0 +1,17 @@
+{
+  "headlines": 14607,
+  "panel_rows": 7230,
+  "date_only_timestamps": true,
+  "intraday_release_time_verifiable": false,
+  "missing_titles": 0,
+  "duplicate_ticker_date_title": 0,
+  "aligned_before_publication": 0,
+  "market_sentiment_count_differences": 5366,
+  "sentiment_reconstruction_count_mismatches": 0,
+  "excluded_before_calendar": 27,
+  "excluded_after_calendar": 0,
+  "alignment_convention": "Market counts use Member 1 date alignment; sentiment counts use strictly later sessions. Differences are expected.",
+  "news_day_fraction": 0.799585062240664,
+  "probability_sum_max_error": 1.3504177331924438e-07,
+  "caveat": "Date-only input cannot distinguish pre-close and post-close news. Event groups are observational."
+}

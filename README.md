@@ -172,3 +172,5 @@ streamlit run app/streamlit_app.py
 Member 4 的实验协议、时间边界修正、实际结果及 Member 5 对接说明见 [评估与回测交付文档](docs/member4_evaluation.md)。
 
 扩展的多种子、跨时期实验可通过 `python src/run_robustness.py --resume` 复现，Phase 5 的英文接口与结果说明见 [English handover](docs/phase5_handover.md)。
+
+审查修订后的默认协议为 `eligible_news_v2`。多模态模型的新闻数量来自 `sentiment_news_count`，MLP、LSTM 和严格 market-only 模型使用不含新闻特征的 22 维量价输入。默认输出为 `results/member4/review_v2/`，跨时期、多种子结果位于其 `robustness/` 子目录。演示请使用该目录的 `run_manifest.json` 和 `demo_manifest.json` 配对预测、注意力、门控和回测文件。旧实验保留在原目录，属于 `legacy_v1` 历史结果。详细变更见 [Review response and integration notes](docs/review_response.md)。

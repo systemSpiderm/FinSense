@@ -27,20 +27,40 @@ def point(row, metric):
 
 def summarize(out):
     protocol = json.loads((out/'protocol.json').read_text())
+    corrected = protocol.get('feature_policy', 'legacy_v1') == 'eligible_news_v2'
+    result_path = out.relative_to(ROOT).as_posix() if out.is_relative_to(ROOT) else out.as_posix()
+    labels = dict(MODEL_LABELS)
+    if corrected:
+        labels['market_only'] = 'Strict market-only'
+    verification = json.loads((out/'verification.json').read_text()) if (out/'verification.json').exists() else None
+    verification_text = (f"Verified {verification['tests_passed']} automated tests, {verification['prediction_csvs']} forecast CSVs, "
+                         f"{verification['attention_npzs']} aligned attention NPZ files and {verification['portfolio_scenarios']:,} portfolio scenarios."
+                         if verification else 'Verification results are recorded in verification.json after the artifact checks complete.')
+    policy_text = (
+        'The corrected eligible_news_v2 protocol uses log1p(sentiment_news_count) for news volume in multimodal inputs. '
+        'MLP, LSTM and strict market-only configurations use 22 price/volume features with all news-derived inputs excluded. '
+        'Multimodal configurations use those 22 features plus eligible_news_count_log and seven sentiment channels. '
+        'The no-decay variant zeros only the three historical sentiment channels. '
+        'Feature names, order, news-count source and policy are stored in each checkpoint. '
+        'Historical checkpoints without a policy field use legacy_v1 during inference.'
+        if corrected else
+        'This archived legacy_v1 protocol uses the original news_count feature across neural configurations. '
+        'Its market-only model removes the sentiment branch and retains news_count_log. '
+        'The corrected protocol is documented in docs/phase5_handover.md.')
     seed_text = ', '.join(map(str, protocol['seeds']))
     seed_count = len(protocol['seeds'])
     run_count = len(protocol['configs'])*len(protocol['folds'])*seed_count
     summary = pd.read_csv(out/'seed_summary.csv')
     test = summary.query("split == 'test'")
     folds = ['test_2021', 'test_2022', 'test_2023']
-    models = list(MODEL_LABELS)
+    models = list(labels)
     fig, axes = plt.subplots(1, 2, figsize=(14, 8), sharey=True)
     for axis, metric, title in zip(axes, ['r2', 'within_ticker_r2'], ['Pooled volatility R²', 'Within-stock volatility R²']):
         matrix = test.pivot(index='model', columns='fold', values=f'{metric}_mean').reindex(index=models, columns=folds)
         heatmap = axis.imshow(matrix.to_numpy(), cmap='coolwarm_r', vmin=-0.5, vmax=0.5, aspect='auto')
         axis.set_xticks(range(3), ['2021', '2022', '2023*'])
         axis.set_title(title)
-        axis.set_yticks(range(len(models)), [MODEL_LABELS[name] for name in models])
+        axis.set_yticks(range(len(models)), [labels[name] for name in models])
         for i, model in enumerate(models):
             for j, fold in enumerate(folds):
                 row = test.loc[test.model.eq(model) & test.fold.eq(fold)].iloc[0]
@@ -79,7 +99,7 @@ def summarize(out):
     table = ['| Model | 2021 R² | 2022 R² | 2023 R² |', '| --- | --- | --- | --- |']
     for model in models:
         cells = [point(test.loc[test.model.eq(model) & test.fold.eq(fold)].iloc[0], 'r2') for fold in folds]
-        table.append('| '+MODEL_LABELS[model]+' | '+' | '.join(cells)+' |')
+        table.append('| '+labels[model]+' | '+' | '.join(cells)+' |')
     within = ['| Period | Pooled R² | Within-stock R² | Within-stock correlation |', '| --- | --- | --- | --- |']
     for fold in folds:
         row = test.loc[test.model.eq('full') & test.fold.eq(fold)].iloc[0]
@@ -92,7 +112,7 @@ def summarize(out):
     differences = pd.read_csv(out/'paired_seed_differences.csv')
     paired_table = ['| Period | Variant versus full joint model | Mean ΔRMSE | Seed SD | Seeds with lower RMSE |', '| --- | --- | --- | --- | --- |']
     for _, row in differences.iterrows():
-        paired_table.append(f"| {row.fold.replace('test_', '')} | {MODEL_LABELS[row.candidate]} | {row.mean_delta_rmse:+.4f} | {row.std_delta_rmse:.4f} | {row.seeds_with_lower_rmse}/{row.seeds} |")
+        paired_table.append(f"| {row.fold.replace('test_', '')} | {labels[row.candidate]} | {row.mean_delta_rmse:+.4f} | {row.std_delta_rmse:.4f} | {row.seeds_with_lower_rmse}/{row.seeds} |")
     news = pd.read_csv(out/'news_group_metrics.csv')
     news_summary = news.groupby(['fold', 'model', 'group']).agg(samples=('samples', 'first'),
                     rmse_mean=('rmse', 'mean'), rmse_std=('rmse', 'std')).reset_index()
@@ -116,7 +136,7 @@ def summarize(out):
     for name in ['mlp', 'market_only', 'train_ticker_mean', 'ridge_vol_history']:
         comparison = test.loc[test.model.eq(name)].set_index('fold')
         wins = int((full_rows.rmse_mean < comparison.rmse_mean).sum())
-        interpretation.append(f"- The full joint model has lower mean RMSE than {MODEL_LABELS[name]} in {wins} of the three periods.")
+        interpretation.append(f"- The full joint model has lower mean RMSE than {labels[name]} in {wins} of the three periods.")
     vol_rows = test.loc[test.model.eq('volatility_only')].set_index('fold')
     vol_wins = int((vol_rows.rmse_mean < full_rows.rmse_mean).sum())
     interpretation.append(f"- Volatility-only training has lower mean RMSE than joint training in {vol_wins} of the three periods. The paired-seed table quantifies the differences.")
@@ -141,7 +161,7 @@ The extended evaluation is complete on branch `feature/member-4-evaluation`, bas
 - A volatility-only objective, with its direction output explicitly represented by the training-period class prior.
 - News eligibility and probability audits, training-defined news subgroups and attention diagnostics.
 
-The market-only FinSense variant removes the FinBERT sentiment branch and retains the inherited market features, including `news_count_log`. The no-decay variant zeros the positive-decay, negative-decay and net-decay channels while retaining daily sentiment probabilities.
+{policy_text}
 
 ## Evaluation protocol
 
@@ -153,7 +173,7 @@ The market-only FinSense variant removes the FinBERT sentiment branch and retain
 
 A sample enters a split only when its complete five-session label belongs to that split and its forecast date follows the preceding cutoff. Standardisation and baseline coefficients use training data. Ridge regularisation is selected on validation data. All robustness neural models use learning rate 0.0005, a maximum of {protocol['epochs']} epochs, early-stopping patience 12 and seeds {seed_text}. The checkpoint criterion is validation volatility RMSE for every neural variant. The learning-rate scheduler monitors the corresponding validation objective loss.
 
-The original `results/member4/` experiments selected checkpoints by joint validation loss. The extended `results/member4/robustness/` experiments use the common volatility criterion. Each table should identify its protocol.
+The review correction is documented in `docs/review_response.md`. Historical results at `results/member4/robustness/` retain their archived feature policy. Corrected results at `results/member4/review_v2/robustness/` use eligible_news_v2. `methodology_comparison.csv` pairs archived and corrected metrics by fold, model, seed and split. The initial model matrix selects checkpoints by joint validation loss, while this robustness study selects by validation volatility RMSE.
 
 The universe contains AAPL, AMZN, MSFT, NVDA and TSLA. These are retrospective historical evaluations. The data periods have already been examined during project development. There is no untouched future evaluation period in this study.
 
@@ -203,9 +223,9 @@ The audit contains {audit['headlines']:,} headlines and {audit['panel_rows']:,} 
 
 Member 1's `news_count` follows its date-alignment convention. Member 2's `sentiment_news_count` admits headlines on strictly later sessions than publication dates. Their counts differ on {audit['market_sentiment_count_differences']:,} rows, as expected under these conventions. News subgroups use `sentiment_news_count`. High-news and strong-negative thresholds are fitted separately from each fold's training data and recorded in `news_thresholds.json`.
 
-The source archive has publication dates without intraday release times. Exact pre-close versus post-close availability cannot be verified. Purged splitting controls overlapping label horizons. The one-session backtest execution delay defers trading. Intraday point-in-time availability of all market news-count features remains unverified.
+The source archive has publication dates without intraday release times. Eligible news is admitted only on a strictly later trading session. Corrected news-volume inputs use that same calendar, and strict market-only models exclude news inputs. Purged splitting controls overlapping label horizons. Backtests defer execution by one trading session. Exact intraday release times remain unavailable in the source archive.
 
-`news_group_metrics.csv` reports descriptive results for all days, no-news days, eligible-news days, high-news days and strong-negative-news days. Groups overlap and their samples are observational. No-news sessions have no newly eligible headlines that day, while decayed sentiment from earlier sessions can remain. The market-only FinSense variant provides an architecture-matched comparison for removing the sentiment branch, while the no-decay variant isolates historical sentiment channels.
+`news_group_metrics.csv` reports descriptive results for all days, no-news days, eligible-news days, high-news days and strong-negative-news days. Groups overlap and their samples are observational. No-news sessions have no newly eligible headlines that day, while decayed sentiment from earlier sessions can remain. In the corrected study, the strict market-only FinSense variant removes both the sentiment branch and the news-volume input. This comparison measures the joint contribution of those news-derived inputs. The no-decay variant isolates the historical sentiment channels while retaining eligible news volume and daily sentiment.
 
 The following group comparisons show mean ± SD of RMSE across the {seed_count} training seeds. Group definitions are fixed by each fold's training thresholds.
 
@@ -223,32 +243,32 @@ The stored gate is the market-branch coefficient `g` in `g * market + (1 - g) * 
 
 ## Phase 5 integration contract
 
-Use `results/member4/robustness/run_manifest.json` to match forecast CSVs, attention arrays and gate arrays for all three test periods. It lists the reference runs, the model and seed for every prediction file, and the aggregate R² values. Use `results/member4/robustness/demo_manifest.json` for the default demo entry point. Its fixed reference model is `full_seed42` in the 2023 fold. This choice provides the full architecture for explaining gates and attention. Performance tables include every seed and baseline.
+Use `{result_path}/run_manifest.json` to match forecast CSVs, attention arrays and gate arrays for all three test periods. It lists the reference runs, the model and seed for every prediction file, and the aggregate R² values. Use `{result_path}/demo_manifest.json` for the default demo entry point. Its fixed reference model is `full_seed42` in the 2023 fold. This choice provides the full architecture for explaining gates and attention. Performance tables include every seed and baseline.
 
 | Resource | Path relative to the repository root |
 | --- | --- |
 | Reference forecast CSV | `{manifest['forecasts']}` |
 | Matching attention and gate arrays | `{manifest['attention']}` |
 | Volatility-only forecast CSV | `{manifest['volatility_only_forecasts']}` |
-| All fold and seed metrics | `results/member4/robustness/all_metrics.csv` |
+| All fold and seed metrics | `{result_path}/all_metrics.csv` |
 | Mean and SD summaries | `{manifest['metrics']}` |
-| Per-stock metrics | `results/member4/robustness/metrics_by_ticker.csv` |
+| Per-stock metrics | `{result_path}/metrics_by_ticker.csv` |
 | Backtest summary | `{manifest['backtest_summary']}` |
 | Daily equity and drawdown | `{manifest['equity_curves']}` |
-| Metric comparison figure | `results/member4/robustness/robustness_metrics.png` |
-| Portfolio comparison figure | `results/member4/robustness/robustness_backtests.png` |
+| Metric comparison figure | `{result_path}/robustness_metrics.png` |
+| Portfolio comparison figure | `{result_path}/robustness_backtests.png` |
 
 Forecast CSV columns include `date`, `ticker`, `trend_prob`, `trend_pred`, `vol_pred`, `next_return`, `trend_true` and `vol_true`. `date` is the last input-session date. `vol_pred` and `vol_true` are annualised five-session forward volatility in decimal units, so 0.20 represents 20%. `next_return` is the log return from that input date to the following close and is an evaluation label.
 
 For volatility-only runs, `trend_prob` is the training class prior. The direction head has no training signal. The demo should label the task as volatility-only and present its volatility outputs.
 
-The NPZ arrays are row-aligned with the corresponding CSV. They contain `attention`, optional `gate`, `dates` and `tickers`. Apply the same row mask to the CSV and arrays when filtering a stock or date range. The 20 columns run from the oldest to the newest input session. Reconstruct those dates from the ticker-specific trading calendar ending at the CSV date. When overlaying headlines, use Member 2's strictly-later eligibility convention recorded in `sentiment_extractor.assign_eligible_sessions`. Checkpoint and protocol metadata record fold boundaries and task type. Historical context windows may include dates from the preceding split.
+The NPZ arrays are row-aligned with the corresponding CSV as stored, ordered by ticker then date. They contain `attention`, optional `gate`, `dates` and `tickers`. Apply the same row mask or sorting permutation to the CSV and arrays when filtering or reordering. The evaluation reader sorts by date then ticker, so use raw CSV row order when loading arrays for the demo. The 20 columns run from the oldest to the newest input session. Reconstruct those dates from the ticker-specific trading calendar ending at the CSV date. When overlaying headlines, use Member 2's strictly-later eligibility convention recorded in `sentiment_extractor.assign_eligible_sessions`. Checkpoint and protocol metadata record fold boundaries and task type. Historical context windows may include dates from the preceding split.
 
 Daily equity rows are indexed by realised return date. They can be filtered by `fold`, `model`, `seed` and `strategy`. Only reference seed 42 and deterministic baselines are included in the daily equity export to keep its size manageable. The backtest summary includes every seed and all three transaction-cost assumptions.
 
 ## Reproduction and verification
 
-Delivery checks on 8 December 2026 passed all 39 automated tests. Additional artifact checks validated 132 forecast CSV files, 72 row-aligned attention NPZ files, 1,386 portfolio scenarios and every file referenced by the demo manifest.
+{verification_text}
 
 Use Python 3.12 with the versions recorded in `protocol.json`. The validated environment uses PyTorch 2.6.0, NumPy 1.26.4, pandas 2.2.2, scikit-learn 1.5.1 and matplotlib 3.9.2.
 
@@ -260,9 +280,9 @@ python src/run_member4.py --epochs 50
 python src/run_robustness.py --resume
 ```
 
-When the original experiment checkpoints already exist, `python src/run_member4.py --skip-training` rebuilds their inference and evaluation outputs.
+When corrected experiment checkpoints already exist, `python src/run_member4.py --skip-training` rebuilds their inference and evaluation outputs. To replay archived runs, pass `--feature-policy legacy_v1` and their original `--out-dir` explicitly.
 
-For a new robustness output directory, omit `--resume` and optionally pass `--out-dir`. Completed checkpoints and predictions are reused only with `--resume` and a matching protocol. Checkpoints are in `checkpoints/member4/robustness/` and follow the repository's Git ignore rules. Regenerating them requires the full training run.
+For a new robustness output directory, omit `--resume` and optionally pass `--out-dir`. Completed checkpoints and predictions are reused only with `--resume` and a matching protocol. Corrected checkpoints are in `checkpoints/member4/review_v2/robustness/` and follow the repository's Git ignore rules. Regenerating them requires the full training run.
 
 ```bash
 python src/summarize_robustness.py
@@ -271,14 +291,14 @@ python src/summarize_robustness.py
 The summary command regenerates the figures and this handover from saved result tables. Input CSV hashes, run parameters, split audits and environment versions are recorded with the results.
 '''
     (out/'phase5_handover.md').write_text(report, encoding='utf-8')
-    if out.resolve() == (ROOT/'results'/'member4'/'robustness').resolve():
+    if out.resolve() == (ROOT/'results'/'member4'/'review_v2'/'robustness').resolve():
         shutil.copyfile(out/'phase5_handover.md', ROOT/'docs'/'phase5_handover.md')
     print(f'Generated figures and English handover in {out}')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--out-dir', type=Path, default=ROOT/'results'/'member4'/'robustness')
+    parser.add_argument('--out-dir', type=Path, default=ROOT/'results'/'member4'/'review_v2'/'robustness')
     summarize(parser.parse_args().out_dir)
 
 

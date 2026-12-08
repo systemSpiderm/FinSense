@@ -14,7 +14,7 @@ import pandas as pd
 import torch
 
 from backtest import performance, portfolio_backtest, prepare_panel
-from dataset import build_datasets, load_panel
+from dataset import build_datasets, load_panel, FEATURE_POLICIES, market_feature_columns
 from evaluate import paired_block_ci, read_predictions, score
 from evaluation_baselines import baseline_predictions, fit_baselines
 from sentiment_extractor import read_market_keys, read_news, assign_eligible_sessions
@@ -68,11 +68,73 @@ def audit_news(data_dir, panel):
                 caveat='Date-only input cannot distinguish pre-close and post-close news. Event groups are observational.')
 
 
+
+def write_run_manifest(out, table, feature_policy):
+    """Publish the exact CSV/array/metric mapping for the completed study."""
+    neural_names = {config['name'] for config in CONFIGS}
+    runs = []
+    for row in table.itertuples(index=False):
+        tag = f'{row.model}_seed{row.seed}' if row.model in neural_names else row.model
+        folder = out/row.fold
+        forecast = folder/f'pred_{tag}_{row.split}.csv'
+        arrays = forecast.with_name(forecast.stem+'_attention.npz')
+        keys = []
+        if arrays.exists():
+            with np.load(arrays) as archive:
+                keys = archive.files
+        entry = dict(fold=row.fold, model=row.model, seed=int(row.seed), split=row.split,
+                     feature_policy=feature_policy, forecasts=os.path.relpath(forecast, ROOT),
+                     attention_arrays=os.path.relpath(arrays, ROOT) if 'attention' in keys else None,
+                     gate_arrays=os.path.relpath(arrays, ROOT) if 'gate' in keys else None,
+                     direction_source='model' if row.direction_trained else 'training_prior',
+                     evaluation_table=os.path.relpath(out/'all_metrics.csv', ROOT),
+                     evaluation_filter=dict(fold=row.fold, model=row.model, seed=int(row.seed), split=row.split))
+        metadata = folder/f'{tag}_metrics.json'
+        if row.model in neural_names:
+            saved = json.loads(metadata.read_text())['dataset']
+            entry['market_features'] = saved['market_features']
+            entry['news_count_source'] = saved.get('news_count_source', 'news_count')
+        runs.append(entry)
+    reported = []
+    for fold, group in table.query("model == 'full' and split == 'test'").groupby('fold'):
+        reported.append(dict(fold=fold, seeds=sorted(group.seed.tolist()),
+                             mean_pooled_volatility_r2=float(group.r2.mean()),
+                             seed_standard_deviation=float(group.r2.std())))
+    manifest = dict(format_version=2, feature_policy=feature_policy,
+                    branch='feature/member-4-evaluation', base_commit='e5713ba15c2dd30ac4a0640eaba976d70c5f1228',
+                    handover='docs/phase5_handover.md',
+                    demo_manifest=os.path.relpath(out/'demo_manifest.json', ROOT), runs=runs,
+                    reference_runs=[r for r in runs if r['model']=='full' and r['seed']==42 and r['split']=='test'],
+                    reported_r2=reported)
+    (out/'run_manifest.json').write_text(json.dumps(manifest, indent=2))
+
+
+def publish_outputs(out, table, feature_policy):
+    """Regenerate manifests, version comparisons and the handover from saved results."""
+    manifest = json.loads((out/'demo_manifest.json').read_text())
+    archived = ROOT/'results'/'member4'/'robustness'
+    manifest['feature_policy'] = feature_policy
+    manifest['run_manifest'] = os.path.relpath(out/'run_manifest.json', ROOT)
+    (out/'demo_manifest.json').write_text(json.dumps(manifest, indent=2))
+    write_run_manifest(out, table, feature_policy)
+    # Compare each matched seed and period with the preserved historical protocol.
+    if feature_policy == 'eligible_news_v2' and (archived/'all_metrics.csv').exists():
+        previous = pd.read_csv(archived/'all_metrics.csv')
+        keys = ['fold', 'model', 'seed', 'split']
+        comparison = previous[keys+['rmse', 'r2', 'within_ticker_r2']].merge(
+            table[keys+['rmse', 'r2', 'within_ticker_r2']], on=keys, suffixes=('_archived', '_corrected'), validate='1:1')
+        comparison['delta_rmse'] = comparison.rmse_corrected-comparison.rmse_archived
+        comparison.to_csv(out/'methodology_comparison.csv', index=False)
+    from summarize_robustness import summarize
+    summarize(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--feature-policy', choices=FEATURE_POLICIES, default='eligible_news_v2')
     parser.add_argument('--epochs', type=int, default=50)
     parser.add_argument('--seeds', type=int, nargs='+', default=[17, 42, 123])
-    parser.add_argument('--out-dir', type=Path, default=ROOT/'results'/'member4'/'robustness')
+    parser.add_argument('--out-dir', type=Path, default=ROOT/'results'/'member4'/'review_v2'/'robustness')
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
     if args.epochs < 1 or len(set(args.seeds)) != len(args.seeds) or 42 not in args.seeds:
@@ -80,11 +142,16 @@ def main():
     torch.set_num_threads(1)
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    checkpoint_root = ROOT/'checkpoints'/'member4'/'robustness'
-    if out != (ROOT/'results'/'member4'/'robustness').resolve():
+    archived = (ROOT/'results'/'member4'/'robustness').resolve()
+    if out == archived and args.feature_policy != 'legacy_v1':
+        raise ValueError('Use a new output directory for the corrected feature policy')
+    checkpoint_root = ROOT/'checkpoints'/'member4'/'review_v2'/'robustness'
+    if out == archived:
+        checkpoint_root = ROOT/'checkpoints'/'member4'/'robustness'
+    elif out != (ROOT/'results'/'member4'/'review_v2'/'robustness').resolve():
         checkpoint_root = out/'checkpoints'
     data_dir = ROOT/'data'/'processed'
-    panel = load_panel(data_dir)
+    panel = load_panel(data_dir, feature_policy=args.feature_policy)
     market = pd.read_csv(data_dir/'market_features.csv', parse_dates=['date'])
     protocol = dict(folds=FOLDS, configs=CONFIGS, seeds=args.seeds, epochs=args.epochs,
                     lr=0.0005, patience=12, select_metric='rmse', lambda_vol=5.0,
@@ -93,6 +160,10 @@ def main():
                     environment=dict(python=platform.python_version(), torch=torch.__version__,
                                      numpy=np.__version__, pandas=pd.__version__),
                     input_hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(data_dir.glob('*.csv'))})
+    if args.feature_policy != 'legacy_v1':
+        protocol['feature_policy'] = args.feature_policy
+        protocol['market_features_multimodal'] = market_feature_columns(args.feature_policy, True)
+        protocol['market_features_strict'] = market_feature_columns(args.feature_policy, False)
     protocol_path = out/'protocol.json'
     if args.resume and protocol_path.exists():
         if json.loads(protocol_path.read_text()) != protocol:
@@ -107,7 +178,7 @@ def main():
         folder = out/fold['name']
         folder.mkdir(exist_ok=True)
         boundaries = {key:fold[key] for key in ['train_end', 'val_end', 'test_end']}
-        bundle = build_datasets(data_dir, **boundaries)
+        bundle = build_datasets(data_dir, feature_policy=args.feature_policy, **boundaries)
         split_panel = {name:panel.iloc[[sample.end for sample in getattr(bundle, name).samples]]
                        for name in ['train', 'val', 'test']}
         for split in ['train', 'val', 'test']:
@@ -135,12 +206,14 @@ def main():
                     command = ['--model', config['model'], '--tag', tag, '--epochs', str(args.epochs),
                                '--out-dir', str(folder), '--ckpt-dir', str(ckpt_dir), '--lr', '0.0005',
                                '--lambda-vol', '5', '--patience', '12', '--select-metric', 'rmse',
-                               '--seed', str(seed)]
+                               '--seed', str(seed), '--feature-policy', args.feature_policy]
                     for key, value in boundaries.items():
                         command.extend(['--'+key.replace('_', '-'), value])
                     with (folder/f'train_{tag}.log').open('w') as log, redirect_stdout(log):
                         train.main([*command, *config['extra']])
                 metadata = json.loads(metrics_file.read_text())
+                if metadata['dataset'].get('feature_policy', 'legacy_v1') != args.feature_policy:
+                    raise ValueError(f'{tag}: saved checkpoint metadata uses a different feature policy')
                 for split in ['val', 'test']:
                     prediction_path = folder/f'pred_{tag}_{split}.csv'
                     if not (args.resume and prediction_path.exists()):
@@ -153,7 +226,9 @@ def main():
                     frames[config['name'], seed, split] = frame
                     scores.append(dict(fold=fold['name'], model=config['name'], seed=seed, split=split,
                                        direction_trained=config['name']!='volatility_only', samples=len(frame),
-                                       best_epoch=metadata['best_epoch'], **score(frame)))
+                                       best_epoch=metadata['best_epoch'], feature_policy=args.feature_policy,
+                                       market_feature_count=len(metadata['dataset']['market_features']),
+                                       news_count_source=metadata['dataset'].get('news_count_source'), **score(frame)))
                     for ticker, group in frame.groupby('ticker'):
                         ticker_rows.append(dict(fold=fold['name'], model=config['name'], seed=seed,
                                                 split=split, ticker=ticker, samples=len(group), **score(group)))
@@ -243,8 +318,7 @@ def main():
                     equity_curves=os.path.relpath(out/'equity_curves.csv', ROOT),
                     metrics=os.path.relpath(out/'seed_summary.csv', ROOT))
     (out/'demo_manifest.json').write_text(json.dumps(manifest, indent=2))
-    from summarize_robustness import summarize
-    summarize(out)
+    publish_outputs(out, table, args.feature_policy)
     print(f'Completed robustness study in {out}', flush=True)
 
 

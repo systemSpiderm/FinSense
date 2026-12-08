@@ -25,7 +25,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
-from dataset import DatasetBundle, FeatureScaler, build_datasets
+from dataset import DatasetBundle, FeatureScaler, build_datasets, FEATURE_POLICIES
 from metrics import summarise
 from models import MODEL_NAMES, build_model, count_parameters
 
@@ -228,6 +228,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--attention", type=parse_bool, default=True)
     parser.add_argument("--use-sentiment", type=parse_bool, default=True)
 
+    parser.add_argument("--feature-policy", choices=FEATURE_POLICIES, default="eligible_news_v2")
     parser.add_argument("--use-decay", type=parse_bool, default=True)
     parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--batch-size", type=int, default=64)
@@ -280,6 +281,10 @@ def main(argv: Optional[List[str]] = None) -> None:
     device = resolve_device(args.device)
     tag = args.tag or default_tag(args)
 
+    if args.feature_policy == "eligible_news_v2" and (
+        args.model in {"mlp", "lstm"} or (args.model == "finsense_vol" and args.fusion == "market_only")
+    ):
+        args.use_sentiment = False
     bundle = build_datasets(
         args.data_dir,
         seq_len=args.seq_len,
@@ -288,6 +293,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         use_sentiment=args.use_sentiment,
         use_decay=args.use_decay,
         test_end=args.test_end,
+        feature_policy=args.feature_policy,
     )
     train_positions = [sample.end for sample in bundle.train.samples]
     bundle.meta["train_trend_prior"] = float(bundle.train.raw_trend[train_positions].mean())

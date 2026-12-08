@@ -129,7 +129,10 @@ def main(argv: Optional[List[str]] = None) -> None:
         use_decay=meta.get("use_decay", True),
         purge_boundaries=meta.get("purge_boundaries", False),
         test_end=meta.get("test_end"),
+        feature_policy=meta.get("feature_policy", "legacy_v1"),
     )
+    if bundle.meta["market_features"] != meta["market_features"]:
+        raise ValueError("Checkpoint market-feature order differs from the inference contract")
     if args.split == "all":
         from torch.utils.data import ConcatDataset
 

@@ -74,13 +74,15 @@ def paired_block_ci(reference, candidate, repeats=2000, block_length=10, seed=42
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--results-dir', type=Path, default=ROOT/'results'/'member4')
+    parser.add_argument('--results-dir', type=Path, default=ROOT/'results'/'member4'/'review_v2')
     parser.add_argument('--data-dir', type=Path, default=ROOT/'data'/'processed')
     parser.add_argument('--bootstrap', type=int, default=2000)
     args = parser.parse_args()
     out = args.results_dir
-    bundle = build_datasets(args.data_dir)
-    panel = load_panel(args.data_dir)
+    protocol = json.loads((out/'protocol.json').read_text())
+    policy = protocol.get('feature_policy', 'legacy_v1')
+    bundle = build_datasets(args.data_dir, feature_policy=policy)
+    panel = load_panel(args.data_dir, feature_policy=policy)
     audit = []
     for split in ['train', 'val', 'test']:
         samples = getattr(bundle, split).samples
@@ -120,7 +122,9 @@ def main():
             rows.append(dict(tag=tag, split=split, samples=len(frame), selected_on_validation=tag==selected,
                              model=model, fusion=fusion, attention=attention,
                              use_sentiment=sentiment, use_decay=sentiment and meta['dataset']['use_decay'],
-                             best_epoch=meta['best_epoch'], **score(frame)))
+                             best_epoch=meta['best_epoch'], feature_policy=meta['dataset'].get('feature_policy', 'legacy_v1'),
+                             market_feature_count=len(meta['dataset']['market_features']),
+                             news_count_source=meta['dataset'].get('news_count_source'), **score(frame)))
             for ticker, group in frame.groupby('ticker'):
                 grouped.append(dict(tag=tag, split=split, ticker=ticker, samples=len(group), **score(group)))
             frames[tag, split] = frame

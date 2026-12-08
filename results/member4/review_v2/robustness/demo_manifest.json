@@ -1,0 +1,13 @@
+{
+  "reference_model": "full_seed42",
+  "rationale": "Fixed-seed full architecture for explaining gates and attention; performance comparisons include all seeds and baselines.",
+  "forecasts": "results/member4/review_v2/robustness/test_2023/pred_full_seed42_test.csv",
+  "attention": "results/member4/review_v2/robustness/test_2023/pred_full_seed42_test_attention.npz",
+  "volatility_only_forecasts": "results/member4/review_v2/robustness/test_2023/pred_volatility_only_seed42_test.csv",
+  "volatility_only_direction_source": "training prior; direction head is untrained",
+  "backtest_summary": "results/member4/review_v2/robustness/backtest_summary.csv",
+  "equity_curves": "results/member4/review_v2/robustness/equity_curves.csv",
+  "metrics": "results/member4/review_v2/robustness/seed_summary.csv",
+  "feature_policy": "eligible_news_v2",
+  "run_manifest": "results/member4/review_v2/robustness/run_manifest.json"
+}

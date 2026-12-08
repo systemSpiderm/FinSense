@@ -161,3 +161,94 @@ def test_news_grouping_uses_sentiment_eligibility_calendar():
     assert list(masks['no_news']) == [True, False]
     assert list(masks['has_news']) == [False, True]
     assert thresholds['high_news_min'] > 0
+
+
+def test_corrected_news_volume_uses_eligible_sessions(tmp_path):
+    from dataset import MARKET_FEATURES
+
+    original = load_panel(DATA)
+    np.testing.assert_allclose(original.eligible_news_count_log, np.log1p(original.sentiment_news_count))
+    market = pd.read_csv(DATA/'market_features.csv')
+    market['news_count'] = 999999
+    market.to_csv(tmp_path/'market_features.csv', index=False)
+    (tmp_path/'sentiment_features.csv').write_bytes((DATA/'sentiment_features.csv').read_bytes())
+    changed = load_panel(tmp_path)
+    pd.testing.assert_frame_equal(original[MARKET_FEATURES], changed[MARKET_FEATURES])
+    legacy = load_panel(DATA, feature_policy='legacy_v1')
+    np.testing.assert_allclose(legacy.news_count_log, np.log1p(legacy.news_count))
+
+
+def test_strict_market_inputs_are_independent_of_news_and_sentiment(tmp_path):
+    from dataset import STRICT_MARKET_FEATURES
+
+    original = load_panel(DATA, use_sentiment=False)
+    market = pd.read_csv(DATA/'market_features.csv')
+    market['news_count'] = 999999
+    market.to_csv(tmp_path/'market_features.csv', index=False)
+    # No sentiment CSV is supplied to the strict market-only entry point.
+    changed = load_panel(tmp_path, use_sentiment=False)
+    pd.testing.assert_frame_equal(original[STRICT_MARKET_FEATURES], changed[STRICT_MARKET_FEATURES])
+    bundle = build_datasets(tmp_path, use_sentiment=False)
+    assert len(bundle.meta['market_features']) == 22
+    assert bundle.meta['news_count_source'] is None
+    assert all('news' not in name and 'sentiment' not in name for name in bundle.meta['market_features'])
+    assert bundle.train[0]['sentiment'].shape[1] == 0
+
+
+@pytest.mark.parametrize('invalid', [-1, 0.5, np.nan])
+def test_eligible_news_counts_are_validated(invalid):
+    from dataset import add_derived_features
+
+    frame = load_panel(DATA).iloc[:2].copy()
+    frame['sentiment_news_count'] = invalid
+    with pytest.raises(ValueError, match='Eligible news counts'):
+        add_derived_features(frame)
+
+
+def test_pre_policy_checkpoint_replays_original_feature_contract(tmp_path):
+    import torch
+    from torch.utils.data import DataLoader
+    from dataset import LEGACY_MARKET_FEATURES
+    from models import build_model
+    from train import parse_args, save_checkpoint, load_checkpoint
+    from inference import main, collect_predictions
+
+    args = parse_args(['--model', 'mlp', '--seq-len', '12', '--feature-policy', 'legacy_v1'])
+    bundle = build_datasets(DATA, seq_len=12, feature_policy='legacy_v1')
+    model = build_model('mlp', n_market=23, n_sentiment=7, seq_len=12)
+    path = tmp_path/'legacy.pt'
+    save_checkpoint(path, model, args, bundle, {})
+    payload = torch.load(path, weights_only=False)
+    payload['meta'].pop('feature_policy')
+    payload['meta'].pop('news_count_source')
+    payload['train_args'].pop('feature_policy')
+    torch.save(payload, path)
+    output = tmp_path/'predictions.csv'
+    main(['--ckpt', str(path), '--out', str(output), '--device', 'cpu'])
+    replayed = validate_predictions(pd.read_csv(output))
+    restored, _ = load_checkpoint(path, torch.device('cpu'))
+    expected = validate_predictions(collect_predictions(restored, DataLoader(bundle.test, batch_size=128),
+                                    bundle.scaler, torch.device('cpu'))['frame'])
+    np.testing.assert_allclose(replayed.vol_pred, expected.vol_pred)
+    np.testing.assert_allclose(replayed.trend_prob, expected.trend_prob)
+    assert bundle.meta['market_features'] == LEGACY_MARKET_FEATURES
+
+
+@pytest.mark.parametrize('model,extra', [('mlp', []), ('lstm', []), ('finsense_vol', ['--fusion', 'market_only'])])
+def test_training_entry_point_enforces_strict_market_baseline(model, extra, tmp_path):
+    import json
+    from train import main
+    from inference import main as infer
+
+    results = tmp_path/'results'
+    checkpoints = tmp_path/'checkpoints'
+    main(['--model', model, '--tag', 'strict', '--hidden', '8', '--epochs', '1', '--max-batches', '1',
+          '--out-dir', str(results), '--ckpt-dir', str(checkpoints), *extra])
+    metadata = json.loads((results/'strict_metrics.json').read_text())
+    assert metadata['config']['n_market'] == 22
+    assert metadata['config']['n_sentiment'] == 0
+    assert metadata['dataset']['feature_policy'] == 'eligible_news_v2'
+    assert metadata['dataset']['news_count_source'] is None
+    output = tmp_path/'strict_predictions.csv'
+    infer(['--ckpt', str(checkpoints/'strict.pt'), '--out', str(output)])
+    assert not validate_predictions(pd.read_csv(output)).empty

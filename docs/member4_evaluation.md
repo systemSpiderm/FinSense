@@ -1,5 +1,7 @@
 # Member 4 实验评估、消融研究与回测
 
+> 本文记录初轮 `legacy_v1` 实验，包含原始 `news_count_log` 的历史结果。审查修订后的当前结果见 [English handover](phase5_handover.md) 和 [Review response](review_response.md)。默认复现命令现生成 `results/member4/review_v2/`，其下的 `robustness/` 包含完整跨时期实验。下文历史路径、指标和特征口径作为档案保留，使用新旧结果时请分别配对其 manifest。
+
 本模块基于 `feature/member-3-models` 的 `e5713ba`，包含 Member 2 和 Member 3 的交付。Member 4 分支为 `feature/member-4-evaluation`。所有实验使用仓库中已有的真实历史 CSV，原始数据没有重新下载。
 
 ## 复现
