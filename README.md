@@ -6,6 +6,8 @@
 [![FinBERT](https://img.shields.io/badge/NLP-FinBERT-green.svg)](https://huggingface.co/ProsusAI/finbert)
 [![Streamlit](https://img.shields.io/badge/Demo-Streamlit-FF4B4B.svg)](https://streamlit.io/)
 
+The historical dashboard reads the corrected forecasts directly. The full model’s pooled volatility R² was 0.264, 0.287 and 0.182 across the three test periods. Within-stock R² was negative in two periods, and next-day direction accuracy tracked the always-up baseline. [Dashboard guide](docs/member5_dashboard.md) · [Course report](docs/final_report.pdf) · [Presentation](docs/presentation.pptx) · [Final handover](docs/member5_completion.md)
+
 ---
 
 ## 1. 项目简介 | Project Overview
@@ -65,7 +67,7 @@ flowchart LR
 | **深度学习框架 / DL Framework** | PyTorch (`torch`) | 实现 BiLSTM、Gated Fusion、Temporal Attention 及 Baseline 模型 |
 | **NLP 模型 / NLP Model** | HuggingFace `ProsusAI/finbert` | 开源金融情感分类模型（无需从头训练，直接推理提取情绪得分） |
 | **数据处理 / Data Processing** | `pandas`, `numpy`, `ta` / `ta-lib`, `scikit-learn` | 数据清洗、特征工程、时间序列滚动切分 |
-| **可视化与演示 / Demo** | `matplotlib`, `plotly`, `streamlit` | 注意力热力图、回测净值曲线与交互式 Web 演示界面 |
+| **可视化与演示 / Demo** | `matplotlib`, `altair`, `streamlit` | 注意力热力图、回测净值曲线与交互式 Web 演示界面 |
 
 ---
 
@@ -146,6 +148,15 @@ finsense-vol/
 ---
 
 ## 9. 快速开始 | Quick Start
+
+To run the historical demonstration from the repository root, use Python 3.11 and the archived outputs supplied with the project.
+
+```bash
+python -m pip install -r app/requirements.txt
+python -m streamlit run app/streamlit_app.py
+```
+
+The full upstream workflow below also covers dataset preparation, training and evaluation.
 
 ```bash
 # 1. 克隆仓库 / Clone repository
