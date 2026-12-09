@@ -8,6 +8,25 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 VOL_FEATURES = ['realized_vol_5d', 'realized_vol_10d', 'realized_vol_20d']
+BASELINE_DIRECTION_PROVENANCE = dict(
+    always_up_historical_vol='always_up',
+    train_prior_mean='pooled_training_prior',
+    ridge_vol_history='pooled_training_prior',
+    train_ticker_mean='per_ticker_training_prior',
+)
+
+
+def direction_provenance(model_name, training_objective=None):
+    """Classify the actual producer without inferring provenance from probability values."""
+    if model_name in BASELINE_DIRECTION_PROVENANCE:
+        if training_objective is not None:
+            raise ValueError('A deterministic baseline cannot have a neural training objective')
+        return BASELINE_DIRECTION_PROVENANCE[model_name]
+    if model_name not in {'mlp', 'lstm', 'bilstm_concat', 'finsense_vol'}:
+        raise ValueError(f'Unknown direction producer: {model_name}')
+    if training_objective not in {'joint', 'volatility'}:
+        raise ValueError(f'Unknown direction training objective: {training_objective}')
+    return 'learned_probability' if training_objective == 'joint' else 'volatility_only_placeholder'
 
 
 def volatility_diagnostics(frame):
@@ -64,5 +83,7 @@ def baseline_predictions(frame, panel, fitted):
         elif name == 'train_ticker_mean':
             result['trend_prob'] = result.ticker.map(fitted['ticker_prior'])
         result['trend_pred'] = (result.trend_prob >= 0.5).astype(int)
+        # DataFrame attrs carry descriptive metadata without changing forecast columns.
+        result.attrs['direction_provenance'] = direction_provenance(name)
         output[name] = result
     return output
