@@ -26,17 +26,17 @@ We propose **FinSense-Vol**, a lightweight multimodal deep learning framework th
 
 ## 2. 核心创新点 | Key Innovations
 
-1. **情绪时间衰减与非对称冲击建模 (Sentiment Exponential Decay & Asymmetric Shock Modeling)**
-   - **中文**：基于金融学中的“杠杆效应”（坏消息对波动率的冲击往往大于好消息）以及信息衰减规律，我们将 FinBERT 提取的正面/负面情绪分离为独立通道，并引入指数衰减因子（Exponential Decay），使历史重大新闻的影响随交易日平滑衰减，而非简单地当日清零。
-   - **English**: Grounded in the financial *leverage effect* (negative news impacts volatility more strongly than positive news), we separate positive and negative sentiment into asymmetric channels and apply an exponential time-decay mechanism so major news events carry diminishing influence over subsequent trading days.
+1. **情绪衰减 / Sentiment decay**
+   - 中文：FinBERT 的正面和负面概率分别进入两个衰减通道。实验将半衰期设为三个交易日。
+   - English: The model tracks positive and negative FinBERT probabilities separately. Both decay states use a three-trading-session half-life in these experiments.
 
-2. **动态门控多模态融合机制 (Dynamic Gated Multimodal Fusion)**
-   - **中文**：不同于直接拼接（Concatenation）量价特征与情绪特征的传统做法，我们设计了轻量级**门控融合层（Gated Fusion Unit）**。模型能够根据市场状态动态调整权重——在财报发布或政策冲击日提高新闻情绪权重，在平稳交易日更依赖量价动量。
-   - **English**: Instead of naive feature concatenation, we introduce a lightweight **Gated Fusion Unit** that dynamically balances market technical representations and news sentiment embeddings—relying more on sentiment during earnings/shock days and on technical momentum during calm periods.
+2. **门控融合与时间注意力 / Gated fusion and temporal attention**
+   - 中文：门控层混合学习到的市场和情绪表示。注意力权重描述模型如何汇总窗口内各交易日的表示。
+   - English: The gate mixes learned market and sentiment representations. Attention describes temporal pooling.
 
-3. **金融回测与注意力可解释性 (Financial Backtesting & Attention Explainability)**
-   - **中文**：不仅评估机器学习指标（Accuracy、F1、RMSE），还构建了简易量化回测引擎计算**夏普比率（Sharpe Ratio）、最大回撤（Max Drawdown）与累计收益率**；同时可视化时间注意力权重（Temporal Attention），直观解释哪些交易日与新闻主导了预测结果。
-   - **English**: Beyond standard ML metrics (Accuracy, F1, RMSE), we evaluate real financial utility via a quantitative backtesting engine (**Sharpe Ratio, Max Drawdown, Cumulative Return**) and visualize **Temporal Attention weights** to explain which days and news headlines drove each prediction.
+3. **历史回测与模型诊断 / Historical backtesting and model diagnostics**
+   - 中文：历史回测报告收益、夏普比率、最大回撤及敞口。Dashboard 展示每个交易日的门控和注意力权重。个别标题对预测的因果影响无法从这些权重中确定。
+   - English: The historical backtests report returns, Sharpe ratios, maximum drawdown and exposure. The dashboard shows session-level gate and attention weights. These diagnostics do not identify the causal effect of an individual headline.
 
 ---
 
