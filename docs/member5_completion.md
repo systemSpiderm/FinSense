@@ -2,6 +2,8 @@
 
 The independent Phase A review accepted the historical dashboard and verified the NVIDIA earnings case. The dashboard, English report and editable presentation use Member 4’s corrected `eligible_news_v2` archive at commit `a19484a`. The local branch is `feature/member-5-demo`. The team can present the results from the review ZIP without access to GitHub, model weights or a GPU. [Corrected archive](https://github.com/systemSpiderm/FinSense/tree/a19484a/results/member4/review_v2/robustness)
 
+**Rehearsal copies.** Use the report and presentation linked below for the supplementary review. The ZIP still contains the independently reviewed `bbfc266` materials. Its replacement follows the Unicode integration check.
+
 ## Deliverables
 
 | Item | Location | Contents |
@@ -80,17 +82,29 @@ The full model’s corrected mean pooled R² was **0.264, 0.287 and 0.182**, and
 | Member 3 | Approved PR #4 at `90888a1` validates ordered features, scaler statistics and trusted calendars. | The shipped dashboard replays stored outputs. No compatible trained checkpoint is distributed with the package. |
 | Maturity policy | `processed_v1` remains the default. With `raw_calendar_v2`, the 2023 count can reach 1,020 at the October 31 cutoff. | The report, slides and dashboard use the published 1,010 test stock-days per run, with the last origin on October 20. |
 | Member 4 | Approved PR #2 at `c350c98` provides resume receipts, explicit direction provenance, and independent attention and gate handling. | The adapter supports completed v3 historical studies with matching inputs. The course figures and demo default use the verified v2 archive. |
-| Optional diagnostics | All 36 published test sidecars have been checked. The production gate-only exporter remains deferred. | The fixture exercises the same gate-only path as the UI. An authentic producer-to-dashboard gate-only check remains open. |
-| Independent review | Natalia accepted the original Phase A historical replay and independently verified all 26 original dashboard tests, including the extracted ZIP. | The follow-up addresses verified integrity and timing issues. Her detailed supplementary comments on the dashboard, report and slides had not been supplied at the time of packaging. Reviewer sign-off on these edits remains open. |
+| Optional diagnostics | The historical archive contains 36 test sidecars. Existing consumer tests cover individual channels and missing diagnostics. | The coordinated test requires the updated Member 3 exporter and Member 4’s receipt and manifest writers. Gate-only production export remains deferred. |
+| Independent review | Natalia independently passed 39 historical dashboard cases in both the checkout and extracted ZIP, plus 262 combined targeted cases. She accepted the forecast-integrity correction. | The report and presentation changes are ready for her review. The final Unicode integration and updated ZIP are pending. |
 
 The original datasets, sentiment outputs, model and evaluation code, and archived experiments retain their upstream bytes. [Member 3 correction](https://github.com/systemSpiderm/FinSense/pull/4) · [Member 4 correction](https://github.com/systemSpiderm/FinSense/pull/2) · [Historical handover](phase5_handover.md)
 
-## Proposed GitHub review
+## Supplementary review and delivery status
 
-**Suggested commit title** — `feat(demo): add historical dashboard and course presentation`
+The material revision is `b6c36ad131c2f2de9dd443ac879c5eb60d4995a7` on PR #5 against `feature/member-4-evaluation`. Natalia is the sole requested reviewer. [Material commit](https://github.com/systemSpiderm/FinSense/commit/b6c36ad131c2f2de9dd443ac879c5eb60d4995a7) · [Member 5 review](https://github.com/systemSpiderm/FinSense/pull/5)
 
-**Suggested PR title** — `Member 5: historical dashboard, NVIDIA case study and course materials`
+| Modified file | Verified revision |
+|---|---|
+| `README.md` | Section 2 describes the gate as mixing learned representations and attention as temporal pooling. Both languages distinguish session weights from evidence of headline causality. |
+| `docs/final_report.md` | Page 2 identifies the replacement count, experimental three-session half-life and pinned FinBERT revision. Page 5 identifies the four May 24 headlines, including a preview, and May 25 as their first eligible session. Page 7 distinguishes the archive, reviewed materials and subsequent revision, with the original 1,010-observation sample. |
+| `docs/final_report.pdf` | Regenerated and checked all seven A4 pages. Verified the requested text on pages 2, 5 and 7. |
+| `docs/presentation.pptx` | Slide 2 qualifies the volatility label. Slides 11 and 12 identify the two forecast origins and first eligible session. Slide 13 preserves the original screenshot and adds three 41-point values. Slide 14 displays the conclusion about inconsistent sentiment gains and unreliable direction prediction. |
+| `docs/member5_completion.md` | Records these revisions, their validation and the remaining producer dependency. |
 
-**Suggested PR description** — Adds an offline Streamlit dashboard for the corrected 2021–2023 test archive, matches forecast rows to optional attention and market gates, and illustrates headline eligibility with NVIDIA’s May 2023 earnings release. Includes the report, editable slides, rehearsal notes and the dashboard regression suite. The package verifies the review_v2 forecast identities and the version-3 producer contract. Please review the event timing, direction labels, portfolio comparisons and presenter assignments.
+LibreOffice 7.6 rendered all 14 slides. The edited slide text was present in the rendered pages, the screenshot image matched the reviewed slide byte for byte, and the presenter notes matched on every slide. The two host slots total one minute, each member has two minutes, and handoffs use the remaining minute. Native WPS rendering is unverified.
 
-The review base is `feature/member-4-evaluation`. The intended reviewers are NataliaDeLimaBatista, systemSpiderm, Loong0131 and jqLi1626. [Member 5 changes against the review base](https://github.com/systemSpiderm/FinSense/compare/feature/member-4-evaluation...feature/member-5-demo)
+The current checkout passed all **39 historical dashboard tests**. All **845 protected files** match their Git blobs at `a19484a994b2dec789f04407c1edd7152e35a02c`. The archive contains **132 forecast CSVs**, **72 diagnostic NPZs** and **1,386 extended backtest scenarios**. The 2023 test audit records **1,010 stock-days** through the October 20 forecast origin.
+
+### Diagnostic integration dependency
+
+The reviewed dashboard revision is `bbfc266e8f983cdb4c0260d0006cbc1742999920`. Member 3’s approved exporter at `90888a122a5bcc10d1d64613c1fe326597965853` writes object-array row keys. A scratch reproduction used an untrained checkpoint, that exporter, Member 4’s receipt and manifest code at `c350c9890d3a50d81f2bee90e5dde52b9d885be7`, and the dashboard reader. The transport check failed when NumPy read the keys with `allow_pickle=False`. This check concerns newly generated diagnostics. The verified historical archive continues to replay.
+
+Member 3 has been asked to publish the Unicode correction and supply its SHA. Final combined test counts and the replacement ZIP will follow verification against that commit. [Coordination on PR #4](https://github.com/systemSpiderm/FinSense/pull/4#issuecomment-7553162856)
