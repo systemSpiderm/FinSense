@@ -1,0 +1,4 @@
+split,samples,first_signal,last_signal,first_label_realised,last_label_realised
+train,4820,2018-02-28,2021-12-23,2018-03-07,2021-12-31
+val,1230,2022-01-03,2022-12-22,2022-01-10,2022-12-30
+test,1010,2023-01-03,2023-10-20,2023-01-10,2023-10-27

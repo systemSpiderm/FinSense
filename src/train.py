@@ -25,7 +25,13 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
-from dataset import DatasetBundle, FeatureScaler, build_datasets
+from dataset import (
+    FEATURE_POLICIES,
+    MATURITY_POLICIES,
+    DatasetBundle,
+    FeatureScaler,
+    build_datasets,
+)
 from metrics import summarise
 from models import MODEL_NAMES, build_model, count_parameters
 
@@ -86,6 +92,8 @@ def run_epoch(
     optimizer: Optional[torch.optim.Optimizer] = None,
     scaler: Optional[FeatureScaler] = None,
     max_batches: int = 0,
+    task: str = "joint",
+    trend_prior: Optional[float] = None,
 ) -> Dict[str, object]:
     """One pass over ``loader``; trains when ``optimizer`` is provided."""
     training = optimizer is not None
@@ -109,7 +117,9 @@ def run_epoch(
             out = model(tensors["market"], tensors["sentiment"])
             loss_trend = criterion_trend(out["trend_logit"], tensors["trend"])
             loss_vol = criterion_vol(out["vol"], tensors["vol"])
-            loss = loss_trend + lambda_vol * loss_vol
+            loss = lambda_vol * loss_vol
+            if task == "joint":
+                loss = loss + loss_trend
             if training:
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), max_norm=5.0)
@@ -129,6 +139,10 @@ def run_epoch(
 
     prob = np.concatenate(probs)
     trend_true = np.concatenate(trends).astype(int)
+    if task == "volatility":
+        if trend_prior is None:
+            raise ValueError("Volatility-only evaluation requires the training direction prior")
+        prob = np.full_like(prob, trend_prior)
     vol_pred_scaled = np.concatenate(vol_preds)
     vol_true_scaled = np.concatenate(vol_trues)
 
@@ -212,12 +226,43 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--seq-len", type=int, default=20)
     parser.add_argument("--train-end", default="2021-12-31")
     parser.add_argument("--val-end", default="2022-12-31")
+    parser.add_argument("--test-end", default=None)
+    parser.add_argument("--task", choices=["joint", "volatility"], default="joint")
     parser.add_argument("--hidden", type=int, default=64)
     parser.add_argument("--dropout", type=float, default=0.2)
     parser.add_argument("--fusion", default="gated", choices=["gated", "concat", "market_only"])
     parser.add_argument("--attention", type=parse_bool, default=True)
     parser.add_argument("--use-sentiment", type=parse_bool, default=True)
 
+    parser.add_argument("--feature-policy", choices=FEATURE_POLICIES, default="eligible_news_v2")
+    parser.add_argument("--use-decay", type=parse_bool, default=True)
+    parser.add_argument(
+        "--maturity-policy",
+        choices=MATURITY_POLICIES,
+        default="processed_v1",
+        help=(
+            "How the five-session label maturity is determined. processed_v1 "
+            "keeps historical behaviour; raw_calendar_v2 reads the raw trading "
+            "calendar and changes the evaluated sample keys."
+        ),
+    )
+    parser.add_argument(
+        "--raw-calendar",
+        default=None,
+        help=(
+            "Raw OHLCV CSV for raw_calendar_v2; defaults to the bundled "
+            "data/raw/market_ohlcv_raw.csv. Replacement data require "
+            "--reference-calendar."
+        ),
+    )
+    parser.add_argument(
+        "--reference-calendar",
+        default=None,
+        help=(
+            "Optional CSV with a 'date' column defining the expected trading "
+            "sessions. Needed to detect a session missing from every ticker."
+        ),
+    )
     parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
@@ -227,7 +272,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--select-metric",
         default="loss",
-        choices=["loss", "auc"],
+        choices=["loss", "auc", "rmse"],
         help="Validation criterion for keeping a checkpoint (default: total loss)",
     )
     parser.add_argument("--seed", type=int, default=42)
@@ -244,6 +289,8 @@ def selection_value(metrics: Dict[str, float], mode: str) -> float:
     if mode == "auc":
         value = metrics.get("roc_auc", float("nan"))
         return float(value) if np.isfinite(value) else -1.0
+    if mode == "rmse":
+        return -float(metrics["rmse"])
     return -float(metrics["loss"])
 
 
@@ -254,6 +301,10 @@ def default_tag(args: argparse.Namespace) -> str:
         parts.append("attn" if args.attention else "noattn")
         if not args.use_sentiment:
             parts.append("priceonly")
+    if args.task == "volatility":
+        parts.append("volatility")
+    if not args.use_decay:
+        parts.append("nodecay")
     return "_".join(parts)
 
 
@@ -263,13 +314,25 @@ def main(argv: Optional[List[str]] = None) -> None:
     device = resolve_device(args.device)
     tag = args.tag or default_tag(args)
 
+    if args.feature_policy == "eligible_news_v2" and (
+        args.model in {"mlp", "lstm"} or (args.model == "finsense_vol" and args.fusion == "market_only")
+    ):
+        args.use_sentiment = False
     bundle = build_datasets(
         args.data_dir,
         seq_len=args.seq_len,
         train_end=args.train_end,
         val_end=args.val_end,
         use_sentiment=args.use_sentiment,
+        use_decay=args.use_decay,
+        test_end=args.test_end,
+        feature_policy=args.feature_policy,
+        maturity_policy=args.maturity_policy,
+        raw_calendar_path=args.raw_calendar,
+        reference_calendar_path=args.reference_calendar,
     )
+    train_positions = [sample.end for sample in bundle.train.samples]
+    bundle.meta["train_trend_prior"] = float(bundle.train.raw_trend[train_positions].mean())
     n_market = len(bundle.meta["market_features"])
     n_sentiment = len(bundle.meta["sentiment_features"])
     print(
@@ -326,6 +389,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             optimizer=optimizer,
             scaler=bundle.scaler,
             max_batches=args.max_batches,
+            task=args.task, trend_prior=bundle.meta["train_trend_prior"],
         )
         val_metrics = run_epoch(
             model,
@@ -337,6 +401,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             optimizer=None,
             scaler=bundle.scaler,
             max_batches=args.max_batches,
+            task=args.task, trend_prior=bundle.meta["train_trend_prior"],
         )
         scheduler.step(val_metrics["loss"])
 
@@ -374,6 +439,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         args.lambda_vol,
         optimizer=None,
         scaler=bundle.scaler,
+        task=args.task, trend_prior=bundle.meta["train_trend_prior"],
     )
     print(f"[Test] {json.dumps(test_metrics, indent=2)}")
 
@@ -388,6 +454,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         "fusion": args.fusion,
         "attention": bool(args.attention),
         "use_sentiment": bool(args.use_sentiment),
+        "task": args.task,
         "best_epoch": best_epoch,
         "best_score": best_score,
         "select_metric": args.select_metric,

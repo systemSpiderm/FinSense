@@ -11,6 +11,8 @@ Design notes
   ``target_vol_5d`` is built from returns ``t+1 .. t+5``, splitting on ``t``
   alone would let the last five training labels peek into the validation
   period.
+* Validation/test forecast dates must also follow the preceding cutoff.
+  Boundary samples whose forward labels cross a cutoff are purged.
 * Feature scalers and the volatility target are standardised with training
   statistics only; the fitted statistics are stored inside the checkpoint so
   inference reproduces the exact same transform.
@@ -36,7 +38,7 @@ from torch.utils.data import Dataset
 #: moving averages, Bollinger bounds) are deliberately excluded: they are
 #: non-stationary and differ by orders of magnitude across tickers.  Their
 #: stationary ratio counterparts are used instead.
-MARKET_FEATURES: List[str] = [
+LEGACY_MARKET_FEATURES: List[str] = [
     "return_1d",
     "log_return_1d",
     "return_5d",
@@ -66,6 +68,25 @@ MARKET_FEATURES: List[str] = [
     "market_vol_20d",
 ]
 
+
+# Versioned input contracts preserve historical checkpoints while new experiments
+# use only next-session eligible news counts and news-free price baselines.
+FEATURE_POLICIES = ("eligible_news_v2", "legacy_v1")
+MARKET_FEATURES = [
+    "eligible_news_count_log" if name == "news_count_log" else name
+    for name in LEGACY_MARKET_FEATURES
+]
+STRICT_MARKET_FEATURES = [name for name in MARKET_FEATURES if name != "eligible_news_count_log"]
+
+
+def market_feature_columns(feature_policy: str, use_sentiment: bool) -> List[str]:
+    if feature_policy not in FEATURE_POLICIES:
+        raise ValueError(f"Unknown feature policy: {feature_policy}")
+    if feature_policy == "legacy_v1":
+        return list(LEGACY_MARKET_FEATURES)
+    return list(MARKET_FEATURES if use_sentiment else STRICT_MARKET_FEATURES)
+
+
 #: Sentiment channels produced by Member 2 plus two derived asymmetries.
 #: ``polarity`` and ``decay_net`` are the features the gated fusion relies on
 #: to separate good news from bad news instead of collapsing them to one score.
@@ -87,10 +108,45 @@ NEXT_RETURN = "target_return_1d"
 #: fully known five sessions later.
 FORWARD_HORIZON = 5
 
+#: How the five-session label maturity is determined.
+#:
+#: ``processed_v1``    historical behaviour: maturity is read from row positions
+#:                     inside the processed panel, which truncates the last five
+#:                     sessions of the raw calendar.
+#: ``raw_calendar_v2`` maturity is read from the raw trading calendar, so
+#:                     origins whose labels complete after the processed panel
+#:                     ends are still evaluated.  Opt-in only: it changes the
+#:                     evaluated sample keys and must not alter archived runs.
+MATURITY_POLICIES: Tuple[str, str] = ("processed_v1", "raw_calendar_v2")
+
+#: SHA-256 of the bundled raw OHLCV file with LF line endings, i.e. the exact
+#: content committed by Member 1.  Trust is bound to the file *content*, not to
+#: its path or name, so a modified copy cannot inherit it.  If the bundled
+#: dataset is ever legitimately regenerated, this constant must be updated in
+#: the same commit so the change is explicit and reviewable.
+BUNDLED_RAW_CALENDAR_SHA256 = (
+    "68542c6b899deb4937775bdc76b342fe2155502b87b801fa344a153198df43a1"
+)
+
 SPLIT_NAMES: Tuple[str, str, str] = ("train", "val", "test")
 
 
-def add_derived_features(df: pd.DataFrame, use_sentiment: bool = True) -> pd.DataFrame:
+def normalized_file_digest(path: str | Path) -> str:
+    """SHA-256 of a text file with CRLF normalised, so checkouts agree."""
+    import hashlib
+
+    payload = Path(path).read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def is_bundled_raw_calendar(path: str | Path) -> bool:
+    """True when the file is the verified bundled dataset, by content."""
+    return normalized_file_digest(path) == BUNDLED_RAW_CALENDAR_SHA256
+
+
+def add_derived_features(
+    df: pd.DataFrame, use_sentiment: bool = True, feature_policy: str = "eligible_news_v2"
+) -> pd.DataFrame:
     """Add stationary rescaling of MACD and the derived sentiment asymmetries."""
     df = df.copy()
     close = df["close"].astype(float)
@@ -104,7 +160,13 @@ def add_derived_features(df: pd.DataFrame, use_sentiment: bool = True) -> pd.Dat
     # News counts are count data with a long right tail: log1p keeps the
     # "quiet day vs busy day" distinction without letting one news storm
     # dominate the scaled input.
-    df["news_count_log"] = np.log1p(df["news_count"].astype(float))
+    if feature_policy == "legacy_v1":
+        df["news_count_log"] = np.log1p(df["news_count"].astype(float))
+    elif use_sentiment:
+        counts = df["sentiment_news_count"].to_numpy(dtype=float)
+        if not np.isfinite(counts).all() or (counts < 0).any() or (counts != np.floor(counts)).any():
+            raise ValueError("Eligible news counts must be finite nonnegative integers")
+        df["eligible_news_count_log"] = np.log1p(counts)
 
     if use_sentiment:
         df["sentiment_polarity"] = df["sentiment_pos_mean"] - df["sentiment_neg_mean"]
@@ -145,8 +207,11 @@ def add_market_context(df: pd.DataFrame, window: int = 20) -> pd.DataFrame:
 def load_panel(
     csv_dir: str | Path,
     use_sentiment: bool = True,
+    use_decay: bool = True,
+    feature_policy: str = "eligible_news_v2",
 ) -> pd.DataFrame:
     """Load, merge and validate the Member 1 + Member 2 panels."""
+    columns = market_feature_columns(feature_policy, use_sentiment)
     csv_dir = Path(csv_dir)
     market_path = csv_dir / "market_features.csv"
     if not market_path.exists():
@@ -173,11 +238,13 @@ def load_panel(
     else:
         df = market
 
-    df = add_derived_features(df, use_sentiment=use_sentiment)
+    df = add_derived_features(df, use_sentiment=use_sentiment, feature_policy=feature_policy)
+    if use_sentiment and not use_decay:
+        df[SENTIMENT_FEATURES[4:]] = 0.0
     df = add_market_context(df)
     df = df.sort_values(["ticker", "date"]).reset_index(drop=True)
 
-    needed = MARKET_FEATURES + [TARGET_TREND, TARGET_VOL, NEXT_RETURN]
+    needed = columns + [TARGET_TREND, TARGET_VOL, NEXT_RETURN]
     if use_sentiment:
         needed += SENTIMENT_FEATURES
     absent = [c for c in needed if c not in df.columns]
@@ -220,18 +287,232 @@ def _assign_split(realised: pd.Timestamp, train_end: pd.Timestamp, val_end: pd.T
     return "test"
 
 
+def read_reference_calendar(path: str | Path) -> pd.DatetimeIndex:
+    """Read and validate an explicitly supplied expected trading calendar.
+
+    The file must contain a ``date`` column of unique ISO dates.  Weekends are
+    rejected because no US equity session falls on one; holidays simply do not
+    appear, which is what distinguishes them from a missing session.
+    """
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"Reference calendar not found at {path}")
+
+    frame = pd.read_csv(path)
+    if "date" not in frame.columns:
+        raise ValueError("Reference calendar must contain a 'date' column")
+
+    dates = pd.to_datetime(frame["date"], errors="raise")
+    if dates.isna().any():
+        raise ValueError("Reference calendar contains missing dates")
+    if dates.duplicated().any():
+        raise ValueError("Reference calendar contains duplicate dates")
+
+    calendar = pd.DatetimeIndex(dates.dt.normalize().unique()).sort_values()
+    if len(calendar) == 0:
+        raise ValueError("Reference calendar is empty")
+    if (calendar.dayofweek >= 5).any():
+        bad = calendar[calendar.dayofweek >= 5][:3]
+        raise ValueError(f"Reference calendar contains weekend sessions: {list(bad)}")
+    return calendar
+
+
+def expected_trading_sessions(
+    raw: pd.DataFrame,
+    reference_calendar: Optional[pd.DatetimeIndex] = None,
+) -> pd.DatetimeIndex:
+    """Return the expected session sequence used to measure maturity.
+
+    The caller decides whether the sequence is trustworthy.  ``raw_label_maturities``
+    only falls back to the union of observed ticker dates when the file is the
+    content-verified bundled dataset; replacement data must supply an
+    independently established reference calendar.
+    """
+    observed = pd.DatetimeIndex(pd.to_datetime(raw["date"]).unique()).sort_values()
+    if reference_calendar is None:
+        return observed
+
+    extra = observed.difference(reference_calendar)
+    if len(extra):
+        raise ValueError(
+            f"{len(extra)} raw sessions are absent from the reference calendar; "
+            f"first: {extra[0].date()}"
+        )
+    return reference_calendar
+
+
+def calendar_digest(calendar: pd.DatetimeIndex) -> str:
+    """Stable digest of a session sequence, used to bind a checkpoint to it."""
+    import hashlib
+
+    payload = "\n".join(date.strftime("%Y-%m-%d") for date in calendar)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def raw_label_maturities(
+    path: str | Path,
+    horizon: int = FORWARD_HORIZON,
+    reference_calendar: Optional[pd.DatetimeIndex] = None,
+) -> pd.Series:
+    """Return the session on which each raw-calendar label becomes complete.
+
+    Member 1 defines ``target_vol_5d`` as the standard deviation of the log
+    returns ``t+1 .. t+5`` (annualised).  A label is therefore complete only if
+    all five forward returns exist and are finite.  Working on the raw calendar
+    lets those five forward sessions cross the end of the processed panel, which
+    is exactly where the historical position-based calculation loses valid
+    observations.
+
+    Maturity is measured on the **expected** session sequence, never by counting
+    rows: a missing session must invalidate or reject the affected window rather
+    than silently move the maturity date one session later.  Each ticker is
+    checked against the expected calendar inside its own coverage, so a valid
+    history that simply ends earlier is not treated as a gap.
+
+    Trust boundary: the bundled dataset is recognised by a content digest, so
+    its own session union is acceptable evidence.  Any other file is replacement
+    data and must be accompanied by an independently established reference
+    calendar covering every observed session; a replacement file's own dates are
+    never accepted as proof of completeness.
+
+    The result is indexed by ``(ticker, date)`` and holds ``NaT`` where the
+    forward window is incomplete.  Future prices are used **only** to decide
+    completeness; they never enter predictor tensors or scalers.
+    """
+    if horizon < 1:
+        raise ValueError("Target horizon must be positive")
+
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Raw trading calendar not found at {path}; it is required by the "
+            "raw_calendar_v2 maturity policy"
+        )
+
+    raw = pd.read_csv(path, usecols=["ticker", "date", "close"])
+    raw["date"] = pd.to_datetime(raw["date"], errors="raise")
+
+    keys = ["ticker", "date"]
+    if raw[keys].isna().any().any():
+        raise ValueError("Raw trading calendar contains missing keys")
+    if raw.duplicated(keys).any():
+        raise ValueError("Raw trading calendar contains duplicate (ticker, date) keys")
+
+    # Trust boundary: the bundled dataset is verified by content, so its own
+    # session union is acceptable evidence.  Anything else is replacement data,
+    # and the union of its dates can never prove that a session is not missing.
+    if reference_calendar is None and not is_bundled_raw_calendar(path):
+        raise ValueError(
+            "Replacement OHLCV data require a trusted reference calendar. Pass a "
+            "validated CSV with a 'date' column: the union of the replacement "
+            "file's own dates cannot prove calendar completeness."
+        )
+
+    raw = raw.sort_values(keys).reset_index(drop=True)
+
+    calendar = expected_trading_sessions(raw, reference_calendar)
+
+    tickers: List[str] = []
+    dates_out: List[pd.Timestamp] = []
+    maturity_out: List[pd.Timestamp] = []
+
+    for ticker, group in raw.groupby("ticker", sort=True):
+        group = group.sort_values("date")
+        observed = pd.DatetimeIndex(group["date"])
+        first, last = observed[0], observed[-1]
+
+        # Coverage boundaries are legitimate; a gap inside them is not.
+        required = calendar[(calendar >= first) & (calendar <= last)]
+        if len(required) == 0:
+            raise ValueError(f"No expected trading sessions found for {ticker}")
+
+        missing = required.difference(observed)
+        if len(missing):
+            preview = ", ".join(date.strftime("%Y-%m-%d") for date in missing[:5])
+            raise ValueError(
+                f"{len(missing)} trading session(s) are missing for {ticker} "
+                f"between {first.date()} and {last.date()}: {preview}"
+            )
+
+        close = pd.Series(
+            pd.to_numeric(group["close"], errors="coerce").to_numpy(dtype=float),
+            index=observed,
+        ).reindex(required)
+        close = close.where(np.isfinite(close) & close.gt(0))
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            log_return = np.log(close / close.shift(1))
+
+        valid = np.isfinite(log_return.to_numpy(dtype=float))
+        n = len(required)
+
+        window_ok = np.ones(n, dtype=bool)
+        for offset in range(1, horizon + 1):
+            shifted = np.zeros(n, dtype=bool)
+            if offset < n:
+                shifted[: n - offset] = valid[offset:]
+            window_ok &= shifted
+
+        # Maturity is the expected session `horizon` steps ahead -- never a row
+        # count -- so an invalid price or a short window cannot shift the date.
+        maturity = np.full(n, np.datetime64("NaT", "ns"), dtype="datetime64[ns]")
+        if horizon < n:
+            maturity[: n - horizon] = required[horizon:].to_numpy()
+        maturity[~window_ok] = np.datetime64("NaT", "ns")
+
+        tickers.extend([str(ticker)] * n)
+        dates_out.extend(required.to_list())
+        maturity_out.extend(pd.to_datetime(maturity).to_list())
+
+    return pd.Series(
+        pd.to_datetime(maturity_out),
+        index=pd.MultiIndex.from_arrays([tickers, dates_out], names=keys),
+        name="label_maturity",
+    )
+
+
 def build_sample_index(
     df: pd.DataFrame,
     seq_len: int = 20,
     train_end: str = "2021-12-31",
     val_end: str = "2022-12-31",
     horizon: int = FORWARD_HORIZON,
+    purge_boundaries: bool = True,
+    test_end: Optional[str] = None,
+    maturity_policy: str = "processed_v1",
+    label_maturities: Optional[pd.Series] = None,
 ) -> List[SampleRef]:
-    """Enumerate every valid window and tag it with its 'realised' split."""
+    """Enumerate windows and purge samples spanning split boundaries.
+
+    ``purge_boundaries=False`` reproduces historical checkpoints. New training
+    requires the forecast date to follow the previous split cutoff as well as
+    the complete label to fall within the current split.
+
+    ``maturity_policy`` selects how the label maturity date is determined.
+    ``processed_v1`` keeps the historical position-based behaviour;
+    ``raw_calendar_v2`` requires ``label_maturities`` from
+    :func:`raw_label_maturities` and skips origins whose label is incomplete.
+    """
     if seq_len < 2:
         raise ValueError("seq_len must be at least 2")
+    if maturity_policy not in MATURITY_POLICIES:
+        raise ValueError(f"Unknown maturity policy: {maturity_policy}")
+    if maturity_policy == "raw_calendar_v2" and label_maturities is None:
+        raise ValueError(
+            "raw_calendar_v2 requires label maturities from raw_label_maturities()"
+        )
+
+    maturity_lookup: Optional[Dict[Tuple[str, pd.Timestamp], pd.Timestamp]] = None
+    if label_maturities is not None:
+        maturity_lookup = {
+            (str(ticker), pd.Timestamp(date)): value
+            for (ticker, date), value in label_maturities.items()
+        }
+
     train_end_ts = pd.Timestamp(train_end)
     val_end_ts = pd.Timestamp(val_end)
+    test_end_ts = pd.Timestamp(test_end) if test_end else None
+    if test_end_ts is not None and test_end_ts <= val_end_ts:
+        raise ValueError("test_end must be later than val_end")
     if train_end_ts >= val_end_ts:
         raise ValueError("train_end must be earlier than val_end")
 
@@ -241,18 +522,41 @@ def build_sample_index(
         dates = group["date"].to_numpy()
         n = len(positions)
         for i in range(seq_len - 1, n):
-            realised_pos = i + horizon
-            if realised_pos >= n:
-                break  # label horizon runs past the end of the series
-            realised = pd.Timestamp(dates[realised_pos])
+            origin = pd.Timestamp(dates[i])
+            if maturity_policy == "processed_v1":
+                realised_pos = i + horizon
+                if realised_pos >= n:
+                    break  # label horizon runs past the end of the series
+                realised = pd.Timestamp(dates[realised_pos])
+            else:
+                assert maturity_lookup is not None
+                key = (str(ticker), origin)
+                if key not in maturity_lookup:
+                    raise KeyError(
+                        f"Processed forecast key {key} is missing from the raw "
+                        "trading calendar"
+                    )
+                realised = maturity_lookup[key]
+                if pd.isna(realised):
+                    continue  # incomplete five-session label
+                realised = pd.Timestamp(realised)
+            if test_end_ts is not None and realised > test_end_ts:
+                continue
+            split = _assign_split(realised, train_end_ts, val_end_ts)
+            # A forecast must occur after all labels used to fit/select its model.
+            if purge_boundaries and (
+                (split == "val" and origin <= train_end_ts)
+                or (split == "test" and origin <= val_end_ts)
+            ):
+                continue
             samples.append(
                 SampleRef(
                     ticker=str(ticker),
                     start=int(positions[i - seq_len + 1]),
                     end=int(positions[i]),
-                    date=pd.Timestamp(dates[i]),
+                    date=origin,
                     realised=realised,
-                    split=_assign_split(realised, train_end_ts, val_end_ts),
+                    split=split,
                 )
             )
     if not samples:
@@ -312,13 +616,15 @@ class FeatureScaler:
         df: pd.DataFrame,
         train_end: str,
         use_sentiment: bool = True,
+        market_features: Optional[Sequence[str]] = None,
     ) -> "FeatureScaler":
         train_rows = df[df["date"] <= pd.Timestamp(train_end)]
         if train_rows.empty:
             raise ValueError("Training slice is empty; check train_end")
 
+        columns = market_feature_columns("eligible_news_v2", use_sentiment) if market_features is None else list(market_features)
         market_mean, market_scale = cls._fit_block(
-            train_rows[MARKET_FEATURES].to_numpy(dtype=np.float64)
+            train_rows[columns].to_numpy(dtype=np.float64)
         )
         if use_sentiment:
             sentiment_mean, sentiment_scale = cls._fit_block(
@@ -367,11 +673,13 @@ class WindowDataset(Dataset):
         samples: Sequence[SampleRef],
         scaler: FeatureScaler,
         use_sentiment: bool = True,
+        market_features: Optional[Sequence[str]] = None,
     ) -> None:
         self.samples = list(samples)
         self.use_sentiment = use_sentiment
 
-        market = scaler.transform_market(df[MARKET_FEATURES].to_numpy(dtype=np.float64))
+        columns = market_feature_columns("eligible_news_v2", use_sentiment) if market_features is None else list(market_features)
+        market = scaler.transform_market(df[columns].to_numpy(dtype=np.float64))
         self._market = torch.from_numpy(market)
         if use_sentiment:
             sent = scaler.transform_sentiment(
@@ -465,18 +773,69 @@ def build_datasets(
     val_end: str = "2022-12-31",
     use_sentiment: bool = True,
     scaler: Optional[FeatureScaler] = None,
+    use_decay: bool = True,
+    purge_boundaries: bool = True,
+    test_end: Optional[str] = None,
+    feature_policy: str = "eligible_news_v2",
+    maturity_policy: str = "processed_v1",
+    raw_calendar_path: Optional[str | Path] = None,
+    reference_calendar_path: Optional[str | Path] = None,
 ) -> DatasetBundle:
     """Load the panel, build windows and fit scalers on the training slice only.
 
     ``scaler`` lets inference reuse the statistics stored in a checkpoint
     instead of refitting on whatever data happens to be on disk.
+
+    ``maturity_policy`` defaults to the historical ``processed_v1`` behaviour so
+    archived runs replay exactly; ``raw_calendar_v2`` is opt-in and changes the
+    evaluated sample keys.
     """
-    df = load_panel(csv_dir, use_sentiment=use_sentiment)
+    if maturity_policy not in MATURITY_POLICIES:
+        raise ValueError(f"Unknown maturity policy: {maturity_policy}")
+
+    columns = market_feature_columns(feature_policy, use_sentiment)
+    df = load_panel(csv_dir, use_sentiment=use_sentiment, use_decay=use_decay, feature_policy=feature_policy)
+
+    label_maturities: Optional[pd.Series] = None
+    reference_digest: Optional[str] = None
+    raw_identity: Optional[str] = None
+    if maturity_policy == "raw_calendar_v2":
+        raw_path = (
+            Path(raw_calendar_path)
+            if raw_calendar_path
+            else Path(csv_dir).parent / "raw" / "market_ohlcv_raw.csv"
+        )
+        raw_identity = (
+            "bundled" if is_bundled_raw_calendar(raw_path) else "replacement"
+        )
+        reference = (
+            read_reference_calendar(reference_calendar_path)
+            if reference_calendar_path
+            else None
+        )
+        label_maturities = raw_label_maturities(
+            raw_path, horizon=FORWARD_HORIZON, reference_calendar=reference
+        )
+        if reference is not None:
+            reference_digest = calendar_digest(reference)
+
+        processed_keys = pd.MultiIndex.from_arrays(
+            [df["ticker"].astype(str), df["date"]], names=["ticker", "date"]
+        )
+        missing = processed_keys.difference(label_maturities.index)
+        if len(missing):
+            raise ValueError(
+                f"{len(missing)} processed forecast keys are absent from the raw "
+                f"trading calendar; first missing: {tuple(missing[0])}"
+            )
+
     samples = build_sample_index(
-        df, seq_len=seq_len, train_end=train_end, val_end=val_end
+        df, seq_len=seq_len, train_end=train_end, val_end=val_end,
+        purge_boundaries=purge_boundaries, test_end=test_end,
+        maturity_policy=maturity_policy, label_maturities=label_maturities,
     )
     if scaler is None:
-        scaler = FeatureScaler.fit(df, train_end=train_end, use_sentiment=use_sentiment)
+        scaler = FeatureScaler.fit(df, train_end=train_end, use_sentiment=use_sentiment, market_features=columns)
 
         # Target statistics come from training *samples* and must be fitted
         # before the datasets transform the target column.
@@ -487,7 +846,9 @@ def build_datasets(
         scaler.target_mean = float(train_targets.mean())
         scaler.target_scale = float(train_targets.std()) or 1.0
 
-    full = WindowDataset(df, samples, scaler, use_sentiment=use_sentiment)
+    if len(scaler.market_mean) != len(columns):
+        raise ValueError("Scaler dimension does not match the checkpoint feature contract")
+    full = WindowDataset(df, samples, scaler, use_sentiment=use_sentiment, market_features=columns)
     counts = {name: sum(1 for s in samples if s.split == name) for name in SPLIT_NAMES}
     if counts["train"] == 0 or counts["val"] == 0 or counts["test"] == 0:
         raise ValueError(f"Empty split detected: {counts}")
@@ -497,9 +858,17 @@ def build_datasets(
         "train_end": train_end,
         "val_end": val_end,
         "use_sentiment": use_sentiment,
-        "market_features": MARKET_FEATURES,
+        "market_features": columns,
+        "feature_policy": feature_policy,
+        "maturity_policy": maturity_policy,
+        "reference_calendar_digest": reference_digest,
+        "raw_calendar_identity": raw_identity,
+        "news_count_source": ("news_count" if feature_policy == "legacy_v1" else "sentiment_news_count" if use_sentiment else None),
         "sentiment_features": SENTIMENT_FEATURES if use_sentiment else [],
         "forward_horizon": FORWARD_HORIZON,
+        "use_decay": use_decay,
+        "purge_boundaries": purge_boundaries,
+        "test_end": test_end,
         "counts": counts,
         "date_range": {
             "start": str(df["date"].min().date()),

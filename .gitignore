@@ -25,3 +25,6 @@ Thumbs.db
 
 # Training logs (regenerate with src/run_experiments.py)
 results/*.log
+
+# Nested experiment run logs
+results/**/*.log
