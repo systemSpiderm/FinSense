@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory, NamedTemporaryFile
+from zipfile import BadZipFile
 
 import numpy as np
 import pandas as pd
@@ -26,16 +27,61 @@ def diagnostic_frame(records):
     return frame.sort_values(keys).reset_index(drop=True)
 
 
+def _verify_empty_diagnostics(path):
+    """An empty test summary is valid only when both files and manifest agree."""
+    study = path.parent
+    candidates = {p.resolve(): set() for p in study.rglob('pred_*_test_attention.npz')}
+    manifest_path = study/'run_manifest.json'
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text())
+            runs = manifest['runs']
+            if not isinstance(runs, list):
+                raise ValueError('runs must be a list')
+            for run in runs:
+                if run['split'] != 'test':
+                    continue
+                for field, key in [('attention_arrays', 'attention'), ('gate_arrays', 'gate')]:
+                    if run.get(field) is not None:
+                        linked = (Path(__file__).resolve().parents[1]/run[field]).resolve()
+                        forecast = (Path(__file__).resolve().parents[1]/run['forecasts']).resolve()
+                        if linked != sidecar_path(forecast):
+                            raise ValueError('Diagnostic link does not match its forecast')
+                        candidates.setdefault(linked, set()).add(key)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise ValueError('Cannot verify empty diagnostic summary: invalid run manifest') from error
+    for arrays, required_keys in candidates.items():
+        if not arrays.is_file():
+            raise ValueError(f'Missing linked test diagnostic artifact: {arrays}')
+        try:
+            diagnostics = explanation_diagnostics(arrays)
+            with np.load(arrays) as archive:
+                if not required_keys <= set(archive.files):
+                    raise ValueError('Manifest claims unavailable diagnostic arrays')
+                key = 'attention' if diagnostics['has_attention'] else 'gate'
+                seq_len = archive[key].shape[1]
+            forecast = arrays.with_name(arrays.name.removesuffix('_attention.npz')+'.csv')
+            keys = pd.read_csv(forecast, parse_dates=['date'])[['date', 'ticker']]
+            validate_artifacts(forecast, keys, seq_len)
+        except (OSError, ValueError, KeyError, TypeError, EOFError, BadZipFile) as error:
+            raise ValueError(f'Malformed test diagnostic artifact or forecast: {arrays}') from error
+    if candidates:
+        raise ValueError('Empty diagnostic summary contradicts verified test diagnostic artifacts; '
+                         'restore or regenerate the summary before publishing the handover')
+
+
 def read_diagnostic_summary(path):
-    """Accept expected absence, including old blank summaries only without sidecars."""
+    """Accept empty summaries only after checking actual test artifacts and links."""
+    path = Path(path)
     if not path.exists() or not path.read_bytes().strip():
-        if any(path.parent.rglob('*_attention.npz')):
-            raise ValueError('Diagnostic summary is absent despite existing sidecars')
+        _verify_empty_diagnostics(path)
         return diagnostic_frame([])
     frame = pd.read_csv(path)
     required = {'fold', 'model', 'seed', 'normalized_attention_entropy', 'gate_mean'}
     if not required <= set(frame):
         raise ValueError('Malformed diagnostic summary columns')
+    if frame.empty:
+        _verify_empty_diagnostics(path)
     keys = ['fold', 'model', 'seed'] + (['split'] if 'split' in frame else [])
     if frame[keys].isna().any().any() or frame.duplicated(keys).any():
         raise ValueError('Malformed diagnostic run identities')

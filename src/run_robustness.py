@@ -20,7 +20,7 @@ from evaluation_baselines import baseline_predictions, fit_baselines, direction_
 from evaluation_artifacts import (ensure_neural_run, sha256_file, write_json, receipt_path,
                                   explanation_diagnostics, initialize_or_validate_study,
                                   summary_training_objective, diagnostic_frame)
-from evaluation_paths import validate_write_destination, validate_output_tree, safe_unlink
+from evaluation_paths import validate_write_destination, validate_output_tree, validate_output_root, safe_unlink
 from sentiment_extractor import read_market_keys, read_news, assign_eligible_sessions
 import inference
 import train
@@ -188,7 +188,7 @@ def main(argv=None):
     if args.epochs < 1 or len(set(args.seeds)) != len(args.seeds) or 42 not in args.seeds:
         parser.error('Use positive epochs and distinct seeds including reference seed 42')
     torch.set_num_threads(1)
-    out = args.out_dir.resolve()
+    out = validate_output_root(args.out_dir)
     require_mutable_output(out)
     validate_output_tree(out)
     out.mkdir(parents=True, exist_ok=True)

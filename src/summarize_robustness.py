@@ -31,6 +31,7 @@ def summarize(out):
     from run_robustness import require_mutable_output
     require_mutable_output(out.resolve())
     validate_output_tree(out)
+    attention = read_diagnostic_summary(out/'attention_diagnostics.csv')
     def checked(path):
         return validate_write_destination(path, out)
     protocol = json.loads((out/'protocol.json').read_text())
@@ -133,7 +134,6 @@ def summarize(out):
                 row = news_summary.loc[news_summary.fold.eq(fold) & news_summary.group.eq(group) & news_summary.model.eq(model)].iloc[0]
                 cells.append(f'{row.rmse_mean:.4f} ± {row.rmse_std:.4f}')
             news_table.append(f"| {fold.replace('test_', '')} | {group.replace('_', ' ')} | {row.samples} | "+' | '.join(cells)+' |')
-    attention = read_diagnostic_summary(out/'attention_diagnostics.csv')
     attention_table = ['| Period | Full model attention entropy | Mean market gate |', '| --- | --- | --- |']
     def optional_mean(values):
         mean = values.mean()

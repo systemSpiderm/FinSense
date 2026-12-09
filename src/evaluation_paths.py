@@ -6,6 +6,16 @@ from pathlib import Path
 import stat
 
 
+def validate_output_root(study_root):
+    """Reject an explicit root symlink before resolution, including dangling links."""
+    root = Path(study_root).absolute()
+    if root.is_symlink():
+        raise ValueError(f'Unsafe symbolic-link output root (read-only): {root}')
+    if root.exists() and not root.is_dir():
+        raise ValueError(f'Output root is not a directory: {root}')
+    return root.resolve()
+
+
 def validate_write_destination(destination, study_root, *, directory=False):
     """Reject traversal, symlinks, hard-linked files and non-regular destinations.
 
@@ -14,6 +24,7 @@ def validate_write_destination(destination, study_root, *, directory=False):
     validation, not protection against concurrent filesystem replacement.
     """
     root = Path(study_root).absolute()
+    validate_output_root(root)
     candidate = Path(destination)
     if '..' in candidate.parts:
         raise ValueError('Output path contains traversal components')
@@ -50,6 +61,7 @@ def validate_write_destination(destination, study_root, *, directory=False):
 def validate_output_tree(study_root):
     """Inspect existing descendants without following symbolic-link directories."""
     root = Path(study_root)
+    validate_output_root(root)
     if not root.exists():
         return
     for parent, directories, files in os.walk(root, followlinks=False):
