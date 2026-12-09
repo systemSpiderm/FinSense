@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 import numpy as np
@@ -9,8 +10,13 @@ import pytest
 import torch
 from torch.utils.data import DataLoader
 
-from dataset import build_datasets
-from inference import collect_predictions
+from dataset import (
+    FEATURE_POLICIES,
+    SENTIMENT_FEATURES,
+    build_datasets,
+    market_feature_columns,
+)
+from inference import collect_predictions, main as inference_main, validate_inference_contract
 from models import build_model
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -83,3 +89,227 @@ def test_probabilities_are_valid(bundle, tiny_model):
     assert ((prob >= 0) & (prob <= 1)).all()
     assert np.isfinite(frame["vol_pred"].to_numpy()).all()
     assert (frame["vol_pred"].to_numpy() > 0).all()
+
+
+# --------------------------------------------------------------------------- #
+# Checkpoint input-contract validation (R02)
+# --------------------------------------------------------------------------- #
+
+_BUNDLE_CACHE: dict = {}
+
+
+def _bundle(feature_policy: str = "eligible_news_v2", use_sentiment: bool = True,
+            use_decay: bool = True):
+    key = (feature_policy, use_sentiment, use_decay)
+    if key not in _BUNDLE_CACHE:
+        _BUNDLE_CACHE[key] = build_datasets(
+            DATA_DIR,
+            seq_len=SEQ_LEN,
+            feature_policy=feature_policy,
+            use_sentiment=use_sentiment,
+            use_decay=use_decay,
+        )
+    return _BUNDLE_CACHE[key]
+
+
+def make_payload(feature_policy: str = "eligible_news_v2", use_sentiment: bool = True,
+                 use_decay: bool = True) -> dict:
+    """Build a checkpoint-shaped payload without training a model."""
+    bundle = _bundle(feature_policy, use_sentiment, use_decay)
+    meta = copy.deepcopy(bundle.meta)
+    return {
+        "model_name": "finsense_vol",
+        "state_dict": {},
+        "config": {
+            "n_market": len(meta["market_features"]),
+            "n_sentiment": len(meta["sentiment_features"]),
+            "seq_len": SEQ_LEN,
+            "hidden": 8,
+            "dropout": 0.0,
+            "fusion": "gated" if use_sentiment else "market_only",
+            "attention": True,
+        },
+        "scaler": copy.deepcopy(bundle.scaler.to_dict()),
+        "meta": meta,
+        "train_args": {"feature_policy": feature_policy, "use_decay": use_decay},
+    }
+
+
+def test_contract_accepts_correct_multimodal_checkpoint():
+    payload = make_payload()
+    policy, use_sentiment, use_decay, scaler = validate_inference_contract(payload)
+
+    assert policy == "eligible_news_v2"
+    assert use_sentiment is True
+    assert use_decay is True
+    assert scaler.market_mean.shape == (len(market_feature_columns(policy, True)),)
+    assert scaler.sentiment_mean.shape == (len(SENTIMENT_FEATURES),)
+
+
+def test_contract_accepts_correct_strict_market_only_checkpoint():
+    payload = make_payload(use_sentiment=False)
+    policy, use_sentiment, _, scaler = validate_inference_contract(payload)
+
+    assert use_sentiment is False
+    assert len(market_feature_columns(policy, False)) == 22
+    assert payload["meta"]["sentiment_features"] == []
+    assert scaler.sentiment_mean is None
+
+
+def test_contract_accepts_no_decay_checkpoint():
+    payload = make_payload(use_decay=False)
+    _, _, use_decay, _ = validate_inference_contract(payload)
+    assert use_decay is False
+
+
+def test_contract_rejects_reversed_market_features():
+    payload = make_payload()
+    payload["meta"]["market_features"] = list(reversed(payload["meta"]["market_features"]))
+    with pytest.raises(ValueError, match="market feature"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_reversed_sentiment_features():
+    payload = make_payload()
+    payload["meta"]["sentiment_features"] = list(reversed(SENTIMENT_FEATURES))
+    with pytest.raises(ValueError, match="sentiment feature"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_wrong_feature_name_with_correct_count():
+    payload = make_payload()
+    market = list(payload["meta"]["market_features"])
+    market[-1] = "renamed_feature"
+    payload["meta"]["market_features"] = market
+    with pytest.raises(ValueError, match="market feature"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_model_input_dimension_mismatch():
+    payload = make_payload()
+    payload["config"]["n_market"] = payload["config"]["n_market"] + 1
+    with pytest.raises(ValueError, match="dimensions"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_scaler_dimension_mismatch():
+    payload = make_payload()
+    payload["scaler"]["market_mean"] = payload["scaler"]["market_mean"][:-1]
+    with pytest.raises(ValueError, match="market scaler"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_nonfinite_scaler_values():
+    payload = make_payload()
+    payload["scaler"]["market_mean"][0] = float("nan")
+    with pytest.raises(ValueError, match="market scaler"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_nonpositive_scaler_scale():
+    payload = make_payload()
+    payload["scaler"]["market_scale"][0] = 0.0
+    with pytest.raises(ValueError, match="market scaler"):
+        validate_inference_contract(payload)
+
+    negative = make_payload()
+    negative["scaler"]["sentiment_scale"][0] = -1.0
+    with pytest.raises(ValueError, match="sentiment scaler"):
+        validate_inference_contract(negative)
+
+
+def test_contract_rejects_invalid_target_scaler():
+    payload = make_payload()
+    payload["scaler"]["target_scale"] = 0.0
+    with pytest.raises(ValueError, match="target scaler"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_inconsistent_feature_policy_metadata():
+    payload = make_payload()
+    payload["train_args"]["feature_policy"] = "legacy_v1"
+    with pytest.raises(ValueError, match="feature policy"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_inconsistent_decay_metadata():
+    payload = make_payload()
+    payload["train_args"]["use_decay"] = False
+    with pytest.raises(ValueError, match="decay configuration"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_versioned_checkpoint_without_decay_setting():
+    payload = make_payload()
+    del payload["meta"]["use_decay"]
+    with pytest.raises(ValueError, match="decay setting"):
+        validate_inference_contract(payload)
+
+
+def test_contract_rejects_unknown_feature_policy():
+    payload = make_payload()
+    payload["meta"]["feature_policy"] = "mystery_v9"
+    with pytest.raises(ValueError, match="feature policy"):
+        validate_inference_contract(payload)
+
+
+def test_contract_accepts_compatible_legacy_checkpoint():
+    payload = make_payload(feature_policy="legacy_v1")
+    # Genuine Member 3 checkpoints carry neither a policy nor a decay field.
+    payload["meta"].pop("feature_policy", None)
+    payload["meta"].pop("use_decay", None)
+    payload["meta"].pop("news_count_source", None)
+    payload["train_args"] = {}
+
+    policy, use_sentiment, use_decay, _ = validate_inference_contract(payload)
+    assert policy == "legacy_v1"
+    assert use_sentiment is True
+    assert use_decay is True
+    assert len(market_feature_columns("legacy_v1", True)) == 23
+
+
+def test_contract_accepts_legacy_market_only_with_unused_sentiment_metadata():
+    """Historical contracts may list sentiment inputs the architecture ignores."""
+    payload = make_payload(feature_policy="legacy_v1")
+    payload["config"]["n_sentiment"] = 0
+    payload["meta"].pop("feature_policy", None)
+    payload["meta"].pop("use_decay", None)
+    payload["meta"]["use_sentiment"] = False
+    payload["meta"]["sentiment_features"] = list(SENTIMENT_FEATURES)
+    payload["scaler"]["sentiment_mean"] = None
+    payload["scaler"]["sentiment_scale"] = None
+
+    policy, use_sentiment, _, _ = validate_inference_contract(payload)
+    assert policy == "legacy_v1"
+    assert use_sentiment is False
+
+
+def test_contract_rejects_incompatible_legacy_checkpoint():
+    payload = make_payload(feature_policy="legacy_v1")
+    payload["meta"].pop("feature_policy", None)
+    payload["meta"].pop("use_decay", None)
+    payload["train_args"] = {}
+    payload["meta"]["market_features"] = list(
+        market_feature_columns("eligible_news_v2", True)
+    )
+    with pytest.raises(ValueError, match="market feature"):
+        validate_inference_contract(payload)
+
+
+def test_invalid_checkpoint_fails_before_writing_predictions(tmp_path, monkeypatch):
+    payload = make_payload()
+    payload["meta"]["sentiment_features"] = list(reversed(SENTIMENT_FEATURES))
+
+    monkeypatch.setattr(
+        "inference.load_checkpoint", lambda path, device: (torch.nn.Identity(), payload)
+    )
+    out = tmp_path / "pred_should_not_exist.csv"
+
+    with pytest.raises(ValueError, match="sentiment feature"):
+        inference_main([
+            "--ckpt", str(tmp_path / "bad.pt"),
+            "--split", "test",
+            "--out", str(out),
+        ])
+
+    assert not out.exists()

@@ -1,192 +1,209 @@
-# Member 3 — 深度学习模型与核心创新实现
+# Member 3 — Deep learning models, training pipeline and evaluation
 
-> 负责人：Member 3　｜　代码：`src/dataset.py` `src/models/` `src/train.py` `src/inference.py` `src/metrics.py` `src/run_experiments.py`
-> 诊断脚本：`analysis/`　｜　结果文件：`results/`
+Owner: Member 3.
+Code: `src/dataset.py`, `src/models/`, `src/train.py`, `src/inference.py`,
+`src/metrics.py`, `src/run_experiments.py`.
+Diagnostics: `analysis/` (historical — see Section 6).
+Archived evidence: `results/` (Member 3), `results/member4/review_v2/` (Phase 4).
 
-本文件记录模块设计、训练协议、完整实验结果，以及一个必须让全组知道的结论：
-**在这份数据上，次日涨跌方向没有可学信号，波动率才是可预测的目标。**
-后面的分工建议（第 7 节）请 Member 4 / Member 5 务必先读。
+This document describes the model module as it stands after the Phase 4 review.
+The corrected Phase 4 evaluation supersedes the numbers in the original version
+of this file; Section 5 points to the authoritative record.
 
 ---
 
-## 1. 交付物清单
+## 1. Deliverables
 
-| 文件 | 作用 |
+| File | Purpose |
 | :--- | :--- |
-| `src/dataset.py` | 特征契约、滑窗索引、按"标签实现日"切分、标准化统计（仅用训练集拟合） |
-| `src/models/baselines.py` | `MLPBaseline` / `LSTMBaseline` / `BiLSTMConcat` 三个对照模型 |
-| `src/models/finsense_vol.py` | `BiLSTM + GatedFusionUnit + TemporalAttention` 主模型（支持 `gated/concat/market_only` 三种融合与注意力开关） |
-| `src/train.py` | 训练循环、BCE + λ·MSE 双任务损失、早停、checkpoint（含 scaler 与特征契约） |
-| `src/inference.py` | 推理接口：返回 `trend_prob / vol_pred / attention / gate`，供 Member 4 回测、Member 5 画图 |
-| `src/metrics.py` | 统一的 ML 指标实现，Member 4 的 `evaluate.py` 直接 import 即可保持口径一致 |
-| `src/run_experiments.py` | 一键复现 7 组实验并生成 `results/model_comparison.csv` |
-| `tests/test_models.py` | 12 个契约测试：切分无泄露、窗口不跨股票、形状、注意力归一、梯度回传、参数规模 |
+| `src/dataset.py` | Feature contract, versioned policies, windowing, leakage guards, train-only scaling |
+| `src/models/baselines.py` | `MLPBaseline`, `LSTMBaseline`, `BiLSTMConcat` |
+| `src/models/finsense_vol.py` | `FinSenseVol`: BiLSTM + gated fusion + temporal attention + two heads |
+| `src/train.py` | Training loop, BCE + λ·MSE, early stopping, checkpoints |
+| `src/inference.py` | Checkpoint contract validation and prediction export |
+| `src/metrics.py` | Shared metric implementations |
+| `src/run_experiments.py` | Reproducible experiment matrix with archive protection |
+| `tests/test_models.py`, `tests/test_inference.py` | Model, inference and contract tests |
+| `tests/test_member3_maturity.py`, `tests/test_member3_runner.py` | Maturity-policy and runner-protection tests |
 
-checkpoints 不入库（`.gitignore` 已忽略），重训代价很小，见第 8 节。
+Checkpoints are not tracked by Git. They are reproducible in about one minute per
+model on CPU (Section 9).
 
-## 2. 模型结构
+## 2. Model structure
 
 ```
 market[B,T,23] ──BiLSTM(64)──> h_t[B,T,128] ─┐
-                                              ├─ GatedFusion ─> fused[B,T,128] ─> Attention ─> context[B,128]
-sentiment[B,T,7] ──Linear+Tanh──> s_t[B,T,128]┘                                      │
-                                                                          ┌───────────┴───────────┐
-                                                                     trend_head                vol_head + linear skip
-                                                                     (次日涨跌 logit)          (未来5日波动率)
+                                              ├─ gated fusion ─> fused ─> attention ─> context
+sentiment[B,T,7] ──Linear+Tanh──> s_t[B,T,128]┘                                        │
+                                                                            trend head │ volatility head
+                                                                                       │ (+ linear skip)
 ```
 
-三个值得在报告里写清楚的细节：
+Three implementation details matter for interpretation:
 
-1. **逐时间步门控**（`GatedFusionUnit`）：`g_t = σ(W[h_t ; s_t])`，`fused_t = g_t·h_t + (1-g_t)·s_t`。
-   门控是按**每一天**给的，而不是整段序列一个标量——这样注意力权重和门控值都能落到具体日期上，Member 5 才能画"哪天的新闻主导了预测"。
-2. **加性时间注意力**（`TemporalAttention`）：`α_t = softmax(vᵀ tanh(W·fused_t))`，同时返回 `α`（可解释性产物）。
-3. **波动率残差直连**（`FinSenseVol.vol_skip`）：最后一日的原始特征线性直连到波动率输出头。
-   原因见 5.3：未来 5 日波动率与近期已实现波动率几乎是线性关系，不给这条捷径，网络在早停条件下反而**不如**一个 Ridge 回归。这条直连让主干只学"多模态修正项"。
+1. **Per-timestep gate.** `g_t = σ(W[h_t ; s_t])` and `fused_t = g_t·h_t + (1−g_t)·s_t`.
+   A larger `g_t` means a larger **market-branch mixing coefficient** for that
+   session; it does not mean the market features were more important in a causal
+   sense.
+2. **Additive temporal attention.** `α_t = softmax(vᵀ tanh(W·fused_t))`. The
+   weights describe how the window is pooled into one context vector.
+3. **Volatility skip connection.** The last session's raw features are linearly
+   connected to the volatility output. Forward volatility is dominated by the
+   level of recent realised volatility, which is close to linear; without the
+   shortcut the network loses to a ridge regression under early stopping. Because
+   of this path, gate and attention values **do not** explain the complete
+   prediction.
 
-参数量：主模型约 7.3 万，全部 7 套实验里最重的也不到 10 万，CPU 单核可训。
+Parameter counts stay below 100k, so the models train on CPU.
 
-## 3. 数据与防泄露设计
+## 3. Data, policies and leakage guards
 
-- **特征（23 维量价 + 7 维情绪）**
-  - 量价：`return_1d/5d/10d`、`log_return_1d`、`high_low_pct`、`close_open_pct`、`close_to_ma5/10/20`、`macd_pct/signal_pct/hist_pct`、`rsi_14`、`bb_width/bb_pos`、`volume_ratio_5d`、`realized_vol_5d/10d/20d`、`parkinson_vol_10d`、`news_count_log`、`market_momentum_20d`、`market_vol_20d`
-  - 情绪（Member 2 交付 + 派生）：`pos_mean`、`neg_mean`、`neu_mean`、`polarity=pos−neg`、`pos_decay`、`neg_decay`、`decay_net=pos_decay−neg_decay`
-  - **不使用**任何绝对价格水平（open/high/low/close/volume、MA、布林上下轨），避免非平稳与跨股票量纲问题
-  - MACD 除以 close 转为无量纲；新闻条数取 `log1p`
-  - `market_momentum_20d` / `market_vol_20d`：五只股票当日收益的等权均值及其 20 日滚动均值/标准差。**加这两个特征的原因**：模型原本只看单只股票历史，无法区分牛熊，导致 2018–2021 训练的模型在 2022 年完全失效（见 5.2）
-- **标签**：`target_trend_1d`（次日收盘涨=1）、`target_vol_5d`（t+1..t+5 对数收益标准差 × √252）
-- **切分按"标签实现日"**：一个样本的窗口截止于 t，但它的波动率标签只用到 `t+5` 才完全可知。因此我们按 **`t+5` 所在日期**分到 train/val/test，而不是按 t。否则训练集最后 5 天的标签会偷看验证期。
-  - train ≤ 2021-12-31 ｜ val = 2022 ｜ test = 2023（样本数 4820 / 1255 / 1035，seq_len=20）
-- **标准化**：`StandardScaler` 与波动率目标的均值/方差都只用**训练集行**拟合，统计量写进 checkpoint，推理时原样复用（`FeatureScaler.from_dict`）
+**Feature contract.** Two versioned policies are defined in `dataset.py`:
 
-## 4. 训练协议
+| Policy | Market inputs | News source |
+| --- | --- | --- |
+| `eligible_news_v2` | 22 features; 23 with `eligible_news_count_log` for multimodal models | `sentiment_news_count` (next-session eligible) |
+| `legacy_v1` | 23 features including `news_count_log` | Member 1 `news_count` |
+
+`eligible_news_v2` is the default for new training. Strict market-only models
+use the 22 market features and never read sentiment files.
+
+**Sentiment channels.** `sentiment_pos_mean`, `sentiment_neg_mean`,
+`sentiment_neu_mean`, `sentiment_polarity`, `sentiment_pos_decay`,
+`sentiment_neg_decay`, `sentiment_decay_net`.
+
+**Availability rule.** The corrected feature policy applies a conservative
+next-trading-session availability rule. Exact publication timestamps and
+timezones remain unavailable, so this remains a date-level assumption rather than
+a guarantee.
+
+**Splits.** A sample ends at `t`, but its `target_vol_5d` label uses returns
+`t+1 … t+5`. Samples are therefore assigned to train/validation/test by the date
+on which the label is *realised*, and forecast origins are purged at the split
+boundaries so a forecast never predates the labels used to fit or select its
+model. Validation and test rows also require complete labels.
+
+**Target maturity policies** (`dataset.py`):
+
+| Policy | Behaviour |
+| --- | --- |
+| `processed_v1` (default) | Maturity from row positions in the processed panel. Reproduces historical runs exactly. |
+| `raw_calendar_v2` (opt-in) | Maturity read from `data/raw/market_ohlcv_raw.csv`, so labels that complete after the processed panel ends are still evaluated. |
+
+`raw_calendar_v2` recovers the ten observations whose labels mature on 2023-10-30
+and 2023-10-31 (five tickers × two origins). With the extended cutoff of
+2023-12-31 it yields 1,020 test rows instead of 1,010. Because it changes the
+evaluated sample keys, it is opt-in and must be versioned separately in any future
+report. Future prices are used only to determine completeness; they never enter
+feature tensors or scalers.
+
+**Scaling.** Feature and target statistics are fitted on training rows only and
+stored in the checkpoint.
+
+## 4. Training protocol
 
 ```bash
-# 全量复现（7 组，CPU 约 8 分钟）
-python src/run_experiments.py --epochs 50
+python src/run_experiments.py --out-dir results/member3/scratch_<date> --epochs 50
 ```
 
-- 优化器 AdamW，`lr=5e-4`、`weight_decay=1e-4`，`ReduceLROnPlateau`，梯度裁剪 5.0
-- 损失 `BCEWithLogits(trend) + 5.0 × MSE(vol)`，**λ=5 是扫过 {1,2,5} 后选的**：λ 太小波动头学不动，λ 太大方向头完全放弃
-- 早停耐心 12，按验证集总损失选 checkpoint，随机种子 42
+- AdamW, `lr=5e-4`, `weight_decay=1e-4`, gradient clipping 5.0, `ReduceLROnPlateau`
+- Loss `BCEWithLogits(trend) + 5.0 × MSE(vol)`; λ = 5 was chosen on validation
+- Early stopping on validation loss, patience 12, seed 42
 
-## 5. 实验结果
+## 5. Results — corrected Phase 4 record
 
-### 5.1 主表（test = 2023 年，1035 个样本）
+The authoritative evaluation is `docs/phase5_handover.md`, with artifacts under
+`results/member4/review_v2/` and `results/member4/review_v2/robustness/`.
 
-| 模型 | val AUC | test Acc | test AUC | test RMSE↓ | test R² |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| MLP（基线1） | 0.491 | 0.5411 | **0.533** | 0.1893 | 0.228 |
-| LSTM-Price（基线2） | 0.460 | 0.5372 | 0.483 | 0.1867 | 0.249 |
-| BiLSTM-Concat（基线3） | 0.454 | 0.5488 | 0.490 | 0.1941 | 0.188 |
-| FinSense-Vol（门控+注意力） | 0.455 | 0.5411 | 0.504 | 0.1927 | 0.200 |
-| 消融：门控、无注意力 | **0.505** | 0.5411 | 0.512 | **0.1862** | **0.253** |
-| 消融：拼接融合 + 注意力 | 0.525 | **0.5420** | 0.503 | 0.1918 | 0.208 |
-| 消融：纯量价（无情绪） | 0.465 | 0.5314 | 0.498 | 0.1873 | 0.244 |
+Full-model pooled volatility R² on the test period, with within-stock R²:
 
-**配对 Bootstrap（2000 次重采样，95% CI）**——只有一处差异显著：
+| Test period | Pooled R² | Within-stock R² |
+| --- | ---: | ---: |
+| 2021 | 0.26398 | −0.08696 |
+| 2022 | 0.28666 | +0.01142 |
+| 2023 (through October) | 0.18243 | −0.15951 |
 
-| 对比 | ΔRMSE | 95% CI | 判定 |
-| :--- | ---: | :--- | :--- |
-| BiLSTM-Concat vs MLP | +0.0048 | [+0.0009, +0.0083] | 显著更差 |
-| 门控+注意力 vs MLP | +0.0034 | [−0.0003, +0.0069] | 不显著 |
-| 门控无注意力 vs MLP | −0.0031 | [−0.0066, +0.0002] | 不显著 |
-| 纯量价 vs MLP | −0.0020 | [−0.0052, +0.0011] | 不显著 |
+The corrected experiments do not demonstrate:
 
-→ **在 95% 置信水平下，"门控融合+注意力"与最朴素的 MLP 没有统计差异。**
-报告里不能写"我们的模型显著优于基线"，只能写"没有证据表明更复杂的融合带来收益（N=1035，CI 重叠）"。
+- reliable next-day direction forecasting;
+- consistent superiority of the full model over the strict market-only baseline;
+- consistent sentiment-fusion or sentiment-decay improvements;
+- causal explanations from attention;
+- deployable trading superiority.
 
-### 5.2 为什么所有模型都停在第 1–2 轮？
+Pooled R² is inflated by cross-sectional level differences; the within-stock R²
+values show that stock-level forecasting remains weak.
 
-2022 验证集是**熊市**（上涨率 0.47、平均波动 0.477），训练集是牛市（0.54、0.377）。模型一旦学到训练期的漂移，验证损失立刻上升，早停因此落在第 1–2 轮。
-这不是训练 bug：把训练窗扩到 2022-06-30（含熊市）再测 2023，结果同样在原地（test AUC 0.49、R² 0.20–0.26）。
+The Member 3 archive in `results/` (seven runs, 1,010 legacy-policy test rows)
+predates the corrections and is retained only as historical evidence.
 
-### 5.3 信号天花板诊断（`analysis/`）
+## 6. Historical diagnostics (superseded)
 
-| 探测 | val AUC | test AUC | 结论 |
-| :--- | ---: | ---: | :--- |
-| 逻辑回归（30 特征，次日方向） | 0.481 | 0.483 | 无线性信号 |
-| 逻辑回归（仅情绪特征） | 0.500 | 0.502 | 情绪单独也不预测方向 |
-| 逻辑回归（仅量价） | 0.478 | 0.475 | 量价同样不行 |
-| 直方图梯度提升 HGB | 0.476 | 0.533 | 无非线性信号（test 更像噪声） |
+The following scripts were exploratory and contain assumptions that no longer
+hold, such as the `legacy_v1` feature contract, the processed-panel maturity
+calculation and the pre-correction ablation matrix. **Do not present their output
+as current scientific evidence.**
 
-| 探测 | val R² | test R² |
-| :--- | ---: | ---: |
-| Ridge（波动率） | **0.294** | 0.265 |
-| HGB（波动率） | 0.266 | 0.261 |
+| Script | Why it is historical |
+| --- | --- |
+| `analysis/horizon_probe.py` | Uses `legacy_v1` inputs and the processed-panel horizon |
+| `analysis/compare_models.py` | Compares archived legacy predictions only |
+| `analysis/mechanism_analysis.py` | Gate/attention diagnostics on the legacy checkpoint set |
+| `analysis/signal_probe.py`, `analysis/split_stats.py` | Feature-policy dependent exploratory probes |
 
-**结论：次日方向的 AUC 天花板约 0.50–0.53（含随机波动），而波动率可以做到 R²≈0.25–0.29。**
-任何"把方向 AUC 调到 0.6"的尝试，在这个数据上要么是过拟合，要么是泄露。
+For current diagnostics use `results/member4/review_v2/robustness/`
+(`attention_diagnostics.csv`, `news_group_metrics.csv`, `bootstrap_reference_seed.csv`,
+`methodology_comparison.csv`) and the procedures in `docs/phase5_handover.md`.
 
-顺带一个对报告有用的发现（`results/horizon_probe.csv`）：把方向标签拉长到 5/10/20 日，HGB 在 5 日上 test AUC 0.604、10 日 0.593（但 val 只有 0.51–0.52，且 2023 年本身单边上涨 62%–71%，需谨慎解读）。**方向上的一点弱信号在周级别，不在日级别。**
+## 7. How to read the mechanism results
 
-### 5.4 机制是否按设计工作？（`analysis/mechanism_analysis.py`）
+**Attention and gates.** Attention weights describe temporal pooling, while gate
+values describe representation mixing. They do not establish causal feature
+importance. In the evaluated checkpoints the attention distribution was close to
+uniform and the gate varied little, so heatmaps should be presented descriptively.
 
-| 诊断 | 数值 | 含义 |
-| :--- | ---: | :--- |
-| 门控均值 | 0.690 | 整体偏向量价流（0.5 = 完全均衡） |
-| 门控 std（跨样本） | 0.051 | 几乎恒定，动态性很弱 |
-| `corr(gate, news_count)` | **−0.163** | 新闻越多门控**略微更关**，与设计假设相反 |
-| 门控（无新闻日 vs 有新闻日） | 0.701 vs 0.689 | 差异可忽略 |
-| 注意力归一化熵 | **0.973** | 20 天权重接近均匀（1.0=完全均匀） |
+**Early stopping.** The best validation checkpoints were selected at epochs 1–2,
+while training terminated at epochs 13–14 under patience-based early stopping. A
+2022 market distribution shift is a plausible explanation for the early
+degradation of validation loss, but it has not been demonstrated as the causal
+mechanism.
 
-→ **创新点 2 的"动态门控"没有学出预期行为，注意力也没有聚焦。** 报告里如果要展示注意力热力图，必须同时说明"权重接近均匀分布，解释力有限"，否则会被答辩问到。
+**Direction forecasting.** The evaluated models did not demonstrate reliable
+next-day direction forecasting. This is a statement about the evidence, not a
+claim that direction prediction is theoretically impossible.
 
-按新闻强度分组（test）：
+**Statistical uncertainty.** Compare models with paired performance differences
+and confidence intervals computed on the same evaluation keys. Overlapping
+intervals, or intervals that contain zero, do not establish statistical
+equivalence; they indicate that the available sample does not separate the models.
 
-| 新闻条数 | 样本数 | FinSense AUC | 纯量价 AUC | MLP AUC |
-| :--- | ---: | ---: | ---: | ---: |
-| 0 | 116 | 0.531 | 0.471 | 0.586 |
-| 1–2 | 455 | 0.522 | 0.512 | 0.547 |
-| 3–5 | 372 | 0.501 | 0.507 | 0.530 |
-| 6+ | 92 | 0.439 | 0.463 | 0.427 |
+## 8. Handover
 
-新闻越密集，方向越难预测（所有模型一致），不支持"新闻日情绪更有用"的假设。
+**Member 4.** Prediction CSVs contain `date`, `ticker`, `trend_prob`,
+`trend_pred`, `vol_pred`, `next_return`, `trend_true`, `vol_true`. Use the
+corrected artifacts under `results/member4/review_v2/`. This module's
+`run_experiments.py` refuses to write into archived directories, so re-running it
+cannot overwrite Phase 4 evidence.
 
-## 6. 给报告的可用表述
+**Member 5.** NPZ sidecars are written only when an attention array is present,
+and contain `attention`, `dates`, `tickers`, plus `gate` when available. A
+gate-only export is still an open coordination item: the Phase 4 robustness
+runner currently assumes every sidecar contains `attention`.
 
-可以写：
-- 我们实现并打通了 BiLSTM + 门控融合 + 时间注意力的完整多模态框架，并给出可复现的训练/推理/评估流水线（含 12 个防泄露与接口契约测试）。
-- 在严格的按标签实现日切分下，波动率预测达到 R²≈0.25–0.29，优于"预测均值"的朴素基线。
-- 多架构对比经配对 Bootstrap 检验后**无显著差异**，说明在日频、单股票、5 年样本量下，模型容量不是瓶颈。
+**Member 2.** All seven sentiment columns are consumed as delivered. Note that
+the decay columns are named `*_decay` while the implemented half-life is three
+sessions.
 
-不能写：
-- "门控融合显著提升了预测精度"（不显著）
-- "注意力揭示了模型关注的关键日期"（熵 0.97，接近均匀）
-- "模型能预测次日涨跌"（AUC≈0.50，且准确率等于"全猜涨"的基准率 0.5411）
-
-## 7. 分工衔接（重要）
-
-**给 Member 4（评估与回测）**
-- 直接用 `src/inference.py` 产出的 `results/pred_<tag>_test.csv`，字段：`date, ticker, trend_prob, trend_pred, vol_pred, next_return, trend_true, vol_true`
-- `next_return` 是次日对数收益，可直接做多空信号回测：`signal = trend_prob - 0.5`
-- 回测结果大概率不理想，**这是真实结论**：方向没预测力时，任何基于方向的策略都接近抛硬币扣手续费。建议把回测做成"波动率择时/风控"（按预测波动率调仓位），比方向策略更站得住
-- 消融表请引用第 5.1 节数字，并保留 Bootstrap CI 说明
-
-**给 Member 5（可视化与 Demo）**
-- 注意力/门控数组在 `results/pred_<tag>_test_attention.npz`：`attention[N,20]`、`gate[N,20]`、`dates`、`tickers`
-- 画热力图时请同时展示注意力熵，并说明"权重接近均匀"的局限
-- Streamlit 里展示波动率预测（R²≈0.25）比展示涨跌预测更可信
-
-**给 Member 2**
-- 你交付的 7 列已被完整消费，接口无需改动。唯一建议：`sentiment_decay_05` 列名与实际半衰期（代码里是 3）不一致，后续若改半衰期请同步列名
-
-## 8. 复现
+## 9. Reproduction
 
 ```bash
-# 环境（Windows）
-py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install numpy "pandas<3" scikit-learn matplotlib torch pytest
-
-# 训练全部 7 组并生成对比表
-python src/run_experiments.py --epochs 50
-
-# 单个模型 + 推理
-python src/train.py --model finsense_vol --epochs 50
+python -m pytest -q                       # full suite
+python src/run_experiments.py --dry-run --only mlp
+python src/run_experiments.py --out-dir results/member3/scratch_<date> --epochs 50
 python src/inference.py --ckpt checkpoints/finsense_vol_gated_attn.pt --split test
-
-# 诊断
-python analysis/signal_probe.py        # 信号天花板
-python analysis/horizon_probe.py       # 多周期方向
-python analysis/mechanism_analysis.py  # 门控/注意力机制
-python analysis/compare_models.py --ref mlp   # 配对 Bootstrap
 ```
+
+`run_experiments.py` requires a fresh `--out-dir`; archived destinations are
+rejected. `inference.py` validates the checkpoint's ordered feature contract,
+dimensions, scaler statistics, feature policy, decay setting and maturity policy
+before any dataset transformation or file write.

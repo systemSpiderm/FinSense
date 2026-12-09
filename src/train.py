@@ -25,7 +25,13 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
-from dataset import DatasetBundle, FeatureScaler, build_datasets, FEATURE_POLICIES
+from dataset import (
+    FEATURE_POLICIES,
+    MATURITY_POLICIES,
+    DatasetBundle,
+    FeatureScaler,
+    build_datasets,
+)
 from metrics import summarise
 from models import MODEL_NAMES, build_model, count_parameters
 
@@ -230,6 +236,21 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
     parser.add_argument("--feature-policy", choices=FEATURE_POLICIES, default="eligible_news_v2")
     parser.add_argument("--use-decay", type=parse_bool, default=True)
+    parser.add_argument(
+        "--maturity-policy",
+        choices=MATURITY_POLICIES,
+        default="processed_v1",
+        help=(
+            "How the five-session label maturity is determined. processed_v1 "
+            "keeps historical behaviour; raw_calendar_v2 reads the raw trading "
+            "calendar and changes the evaluated sample keys."
+        ),
+    )
+    parser.add_argument(
+        "--raw-calendar",
+        default=None,
+        help="Raw OHLCV CSV for raw_calendar_v2; defaults to data/raw/market_ohlcv_raw.csv",
+    )
     parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
@@ -294,6 +315,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         use_decay=args.use_decay,
         test_end=args.test_end,
         feature_policy=args.feature_policy,
+        maturity_policy=args.maturity_policy,
+        raw_calendar_path=args.raw_calendar,
     )
     train_positions = [sample.end for sample in bundle.train.samples]
     bundle.meta["train_trend_prior"] = float(bundle.train.raw_trend[train_positions].mean())
