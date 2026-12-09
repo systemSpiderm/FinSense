@@ -1,0 +1,5 @@
+{
+  "data/processed/aligned_news.csv": "12ee335d98c53b08ebd11ae32a3be15c851b90d35c89cdaadf35dd4d521dd7cd",
+  "data/processed/market_features.csv": "b6eef1cfea2afbc878c863dd7a2cf4f18f1b8abd6e14a2c49292b05dba06d6fd",
+  "data/processed/sentiment_features.csv": "f6e96d39c38b5c612afb8bdf99bb6db90726bd99b7030588985d630ba4f2d92e"
+}

@@ -1,0 +1,2338 @@
+{
+  "branch": "feature/member-4-evaluation",
+  "base_commit": "e5713ba15c2dd30ac4a0640eaba976d70c5f1228",
+  "handover": "docs/phase5_handover.md",
+  "demo_manifest": "results/member4/robustness/demo_manifest.json",
+  "reference_runs": [
+    {
+      "fold": "test_2021",
+      "model": "full",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_full_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_full_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_full_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "full",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "full",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_full_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_full_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_full_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "full",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "full",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_full_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_full_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_full_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "full",
+        "seed": 42,
+        "split": "test"
+      }
+    }
+  ],
+  "reported_r2": [
+    {
+      "fold": "test_2021",
+      "seeds": [
+        17,
+        42,
+        123
+      ],
+      "mean_pooled_volatility_r2": 0.2644193654486912,
+      "seed_standard_deviation": 0.008840785645337043
+    },
+    {
+      "fold": "test_2022",
+      "seeds": [
+        17,
+        42,
+        123
+      ],
+      "mean_pooled_volatility_r2": 0.28950552905532395,
+      "seed_standard_deviation": 0.0181764460181843
+    },
+    {
+      "fold": "test_2023",
+      "seeds": [
+        17,
+        42,
+        123
+      ],
+      "mean_pooled_volatility_r2": 0.18150202208185093,
+      "seed_standard_deviation": 0.028577110218280702
+    }
+  ],
+  "runs": [
+    {
+      "fold": "test_2021",
+      "model": "always_up_historical_vol",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_always_up_historical_vol_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "always_up_historical_vol",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "always_up_historical_vol",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_always_up_historical_vol_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "always_up_historical_vol",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "full",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_full_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_full_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_full_seed123_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "full",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "full",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_full_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_full_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_full_seed123_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "full",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "full",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_full_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_full_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_full_seed17_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "full",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "full",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_full_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_full_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_full_seed17_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "full",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "full",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_full_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_full_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_full_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "full",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "full",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_full_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_full_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_full_seed42_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "full",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "market_only",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_market_only_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_market_only_seed123_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "market_only",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "market_only",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_market_only_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_market_only_seed123_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "market_only",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "market_only",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_market_only_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_market_only_seed17_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "market_only",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "market_only",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_market_only_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_market_only_seed17_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "market_only",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "market_only",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_market_only_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_market_only_seed42_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "market_only",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "market_only",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_market_only_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_market_only_seed42_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "market_only",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "mlp",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_mlp_seed123_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "mlp",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "mlp",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_mlp_seed123_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "mlp",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "mlp",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_mlp_seed17_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "mlp",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "mlp",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_mlp_seed17_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "mlp",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "mlp",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_mlp_seed42_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "mlp",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "mlp",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_mlp_seed42_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "mlp",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_attention",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_attention_seed123_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_attention",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_attention",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_attention_seed123_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_attention",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_attention",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_attention_seed17_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_attention",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_attention",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_attention_seed17_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_attention",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_attention",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_attention_seed42_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_attention",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_attention",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_attention_seed42_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_attention",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_decay",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_decay_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed123_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_decay",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_decay",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_decay_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed123_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_decay",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_decay",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_decay_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed17_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_decay",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_decay",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_decay_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed17_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_decay",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_decay",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_decay_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_decay",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "no_decay",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_no_decay_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_no_decay_seed42_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "no_decay",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "ridge_vol_history",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_ridge_vol_history_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "ridge_vol_history",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "ridge_vol_history",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_ridge_vol_history_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "ridge_vol_history",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "train_prior_mean",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_train_prior_mean_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "train_prior_mean",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "train_prior_mean",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_train_prior_mean_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "train_prior_mean",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "train_ticker_mean",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_train_ticker_mean_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "train_ticker_mean",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "train_ticker_mean",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_train_ticker_mean_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "train_ticker_mean",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "volatility_only",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_volatility_only_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed123_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "volatility_only",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "volatility_only",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_volatility_only_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed123_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "volatility_only",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "volatility_only",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_volatility_only_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed17_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "volatility_only",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "volatility_only",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_volatility_only_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed17_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "volatility_only",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "volatility_only",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2021/pred_volatility_only_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed42_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "volatility_only",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2021",
+      "model": "volatility_only",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2021/pred_volatility_only_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2021/pred_volatility_only_seed42_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2021",
+        "model": "volatility_only",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "always_up_historical_vol",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_always_up_historical_vol_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "always_up_historical_vol",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "always_up_historical_vol",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_always_up_historical_vol_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "always_up_historical_vol",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "full",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_full_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_full_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_full_seed123_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "full",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "full",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_full_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_full_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_full_seed123_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "full",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "full",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_full_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_full_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_full_seed17_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "full",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "full",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_full_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_full_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_full_seed17_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "full",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "full",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_full_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_full_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_full_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "full",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "full",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_full_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_full_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_full_seed42_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "full",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "market_only",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_market_only_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_market_only_seed123_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "market_only",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "market_only",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_market_only_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_market_only_seed123_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "market_only",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "market_only",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_market_only_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_market_only_seed17_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "market_only",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "market_only",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_market_only_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_market_only_seed17_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "market_only",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "market_only",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_market_only_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_market_only_seed42_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "market_only",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "market_only",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_market_only_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_market_only_seed42_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "market_only",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "mlp",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_mlp_seed123_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "mlp",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "mlp",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_mlp_seed123_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "mlp",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "mlp",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_mlp_seed17_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "mlp",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "mlp",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_mlp_seed17_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "mlp",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "mlp",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_mlp_seed42_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "mlp",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "mlp",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_mlp_seed42_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "mlp",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_attention",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_attention_seed123_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_attention",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_attention",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_attention_seed123_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_attention",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_attention",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_attention_seed17_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_attention",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_attention",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_attention_seed17_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_attention",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_attention",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_attention_seed42_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_attention",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_attention",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_attention_seed42_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_attention",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_decay",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_decay_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed123_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_decay",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_decay",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_decay_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed123_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_decay",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_decay",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_decay_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed17_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_decay",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_decay",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_decay_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed17_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_decay",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_decay",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_decay_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_decay",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "no_decay",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_no_decay_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_no_decay_seed42_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "no_decay",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "ridge_vol_history",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_ridge_vol_history_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "ridge_vol_history",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "ridge_vol_history",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_ridge_vol_history_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "ridge_vol_history",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "train_prior_mean",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_train_prior_mean_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "train_prior_mean",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "train_prior_mean",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_train_prior_mean_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "train_prior_mean",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "train_ticker_mean",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_train_ticker_mean_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "train_ticker_mean",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "train_ticker_mean",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_train_ticker_mean_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "train_ticker_mean",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "volatility_only",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_volatility_only_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed123_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "volatility_only",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "volatility_only",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_volatility_only_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed123_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "volatility_only",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "volatility_only",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_volatility_only_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed17_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "volatility_only",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "volatility_only",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_volatility_only_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed17_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "volatility_only",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "volatility_only",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2022/pred_volatility_only_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed42_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "volatility_only",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2022",
+      "model": "volatility_only",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2022/pred_volatility_only_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2022/pred_volatility_only_seed42_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2022",
+        "model": "volatility_only",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "always_up_historical_vol",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_always_up_historical_vol_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "always_up_historical_vol",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "always_up_historical_vol",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_always_up_historical_vol_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "always_up_historical_vol",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "full",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_full_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_full_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_full_seed123_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "full",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "full",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_full_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_full_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_full_seed123_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "full",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "full",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_full_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_full_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_full_seed17_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "full",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "full",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_full_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_full_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_full_seed17_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "full",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "full",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_full_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_full_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_full_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "full",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "full",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_full_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_full_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_full_seed42_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "full",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "market_only",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_market_only_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_market_only_seed123_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "market_only",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "market_only",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_market_only_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_market_only_seed123_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "market_only",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "market_only",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_market_only_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_market_only_seed17_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "market_only",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "market_only",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_market_only_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_market_only_seed17_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "market_only",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "market_only",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_market_only_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_market_only_seed42_test_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "market_only",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "market_only",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_market_only_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_market_only_seed42_val_attention.npz",
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "market_only",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "mlp",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_mlp_seed123_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "mlp",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "mlp",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_mlp_seed123_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "mlp",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "mlp",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_mlp_seed17_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "mlp",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "mlp",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_mlp_seed17_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "mlp",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "mlp",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_mlp_seed42_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "mlp",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "mlp",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_mlp_seed42_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "mlp",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_attention",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_attention_seed123_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_attention",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_attention",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_attention_seed123_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_attention",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_attention",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_attention_seed17_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_attention",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_attention",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_attention_seed17_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_attention",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_attention",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_attention_seed42_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_attention",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_attention",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_attention_seed42_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_attention",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_decay",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_decay_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed123_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_decay",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_decay",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_decay_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed123_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_decay",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_decay",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_decay_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed17_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_decay",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_decay",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_decay_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed17_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_decay",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_decay",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_decay_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed42_test_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_decay",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "no_decay",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_no_decay_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_no_decay_seed42_val_attention.npz",
+      "direction_source": "model",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "no_decay",
+        "seed": 42,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "ridge_vol_history",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_ridge_vol_history_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "ridge_vol_history",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "ridge_vol_history",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_ridge_vol_history_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "ridge_vol_history",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "train_prior_mean",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_train_prior_mean_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "train_prior_mean",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "train_prior_mean",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_train_prior_mean_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "train_prior_mean",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "train_ticker_mean",
+      "seed": 0,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_train_ticker_mean_test.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "train_ticker_mean",
+        "seed": 0,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "train_ticker_mean",
+      "seed": 0,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_train_ticker_mean_val.csv",
+      "attention_arrays": null,
+      "gate_arrays": null,
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "train_ticker_mean",
+        "seed": 0,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "volatility_only",
+      "seed": 123,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_volatility_only_seed123_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed123_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed123_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "volatility_only",
+        "seed": 123,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "volatility_only",
+      "seed": 123,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_volatility_only_seed123_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed123_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed123_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "volatility_only",
+        "seed": 123,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "volatility_only",
+      "seed": 17,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_volatility_only_seed17_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed17_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed17_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "volatility_only",
+        "seed": 17,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "volatility_only",
+      "seed": 17,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_volatility_only_seed17_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed17_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed17_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "volatility_only",
+        "seed": 17,
+        "split": "val"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "volatility_only",
+      "seed": 42,
+      "split": "test",
+      "forecasts": "results/member4/robustness/test_2023/pred_volatility_only_seed42_test.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed42_test_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed42_test_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "volatility_only",
+        "seed": 42,
+        "split": "test"
+      }
+    },
+    {
+      "fold": "test_2023",
+      "model": "volatility_only",
+      "seed": 42,
+      "split": "val",
+      "forecasts": "results/member4/robustness/test_2023/pred_volatility_only_seed42_val.csv",
+      "attention_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed42_val_attention.npz",
+      "gate_arrays": "results/member4/robustness/test_2023/pred_volatility_only_seed42_val_attention.npz",
+      "direction_source": "baseline",
+      "evaluation_table": "results/member4/robustness/all_metrics.csv",
+      "evaluation_filter": {
+        "fold": "test_2023",
+        "model": "volatility_only",
+        "seed": 42,
+        "split": "val"
+      }
+    }
+  ],
+  "format_version": 1
+}

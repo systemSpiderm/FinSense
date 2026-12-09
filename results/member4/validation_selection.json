@@ -1,0 +1,17 @@
+{
+  "candidates": [
+    {
+      "tag": "finsense_vol_gated_attn",
+      "lr": 0.0005,
+      "val_loss": 3.0403959150236797,
+      "best_epoch": 1
+    },
+    {
+      "tag": "tune_full_lr001",
+      "lr": 0.001,
+      "val_loss": 3.0128977062256355,
+      "best_epoch": 1
+    }
+  ],
+  "selected": "tune_full_lr001"
+}
