@@ -1,13 +1,15 @@
 """Read-only access to the corrected historical experiment archive."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-import json
+from dataclasses import dataclass, replace
+from hashlib import sha256
+from io import BytesIO
 import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from app.study_contract import PRODUCERS, read_json, study_relative, verify_v3_run
 
 ROOT = Path(__file__).resolve().parents[1]
 CORRECTED = Path("results/member4/review_v2/robustness")
@@ -41,26 +43,51 @@ class Run:
     direction_source: str
     attention: Path | None = None
     gate: Path | None = None
+    version: int | None = None
+    provenance: str | None = None
+    forecast_sha: str | None = None
+    sidecar_sha: str | None = None
 
 
 def catalog(directory):
-    demo = json.loads((directory / "demo_manifest.json").read_text())
-    manifest = json.loads(artifact(directory, demo["run_manifest"]).read_text())
+    demo = read_json(directory / "demo_manifest.json")
+    manifest = read_json(directory / "run_manifest.json")
+    version = manifest.get("format_version")
+    if version not in (2, 3):
+        raise ValueError("Unsupported run manifest version.")
+    prefix = Path(demo["run_manifest"]).parent if version == 3 else Path(".")
+    def resolve(reference):
+        return artifact(directory, study_relative(reference, prefix))
+    if resolve(demo["run_manifest"]) != directory / "run_manifest.json":
+        raise ValueError("Invalid run manifest reference.")
+    if version == 3:
+        status = resolve(manifest["study_status"])
+        if (manifest.get("direction_provenance_version") != 1 or status != directory / "study_status.json"
+                or read_json(status).get("status") != "complete"):
+            raise ValueError("Select a completed study with supported direction provenance.")
+        protocol = read_json(directory / "protocol.json")
+        if (protocol.get("protocol_version") != 1 or protocol.get("feature_policy") != POLICY
+                or protocol.get("retrospective") is not True):
+            raise ValueError("Unsupported historical study protocol.")
+        for name in ("market_features.csv", "sentiment_features.csv", "aligned_news.csv"):
+            if protocol["input_hashes"].get(name) != sha256((ROOT / "data/processed" / name).read_bytes()).hexdigest():
+                raise ValueError(f"Study inputs disagree with the dashboard data: {name}.")
     if any(m.get("feature_policy") != POLICY for m in (demo, manifest)):
         raise ValueError("Select the corrected eligible_news_v2 archive.")
     runs = {}
     default = None
-    reference = artifact(directory, demo["forecasts"])
+    reference = resolve(demo["forecasts"])
     paths = set()
     for row in manifest["runs"]:
         if row["split"] not in {"val", "test"}:
             raise ValueError(f"Unknown split in the run manifest: {row['split']}")
         if row["split"] != "test":
             continue
-        run = Run(row["fold"], row["model"], row["seed"], artifact(directory, row["forecasts"]),
+        run = Run(row["fold"], row["model"], row["seed"], resolve(row["forecasts"]),
                   row.get("direction_source", "unknown"),
-                  artifact(directory, row["attention_arrays"]) if row.get("attention_arrays") else None,
-                  artifact(directory, row["gate_arrays"]) if row.get("gate_arrays") else None)
+                  resolve(row["attention_arrays"]) if row.get("attention_arrays") else None,
+                  resolve(row["gate_arrays"]) if row.get("gate_arrays") else None,
+                  version, row.get("direction_provenance"))
         key = (run.fold, run.model, run.seed)
         if key in runs or row.get("feature_policy") != POLICY:
             raise ValueError(f"Duplicate run or incorrect feature policy: {key}")
@@ -69,15 +96,27 @@ def catalog(directory):
             raise ValueError(f"Manifest evaluation filter disagrees with run {key}.")
         seed_suffix = f"_seed{run.seed}" if run.seed != 0 else ""
         expected_name = f"pred_{run.model}{seed_suffix}_test.csv"
-        if (run.forecasts in paths or run.forecasts.parent.name != run.fold
+        if (run.forecasts in paths or run.forecasts.parent != directory / run.fold
                 or run.forecasts.name != expected_name):
             raise ValueError(f"Incorrect or repeated forecast path for {key}.")
         paths.add(run.forecasts)
+        if version == 3:
+            proof = row.get("artifact_provenance")
+            forecast_sha, sidecar_sha = verify_v3_run(run, row, resolve(proof) if proof else None, protocol)
+            run = replace(run, forecast_sha=forecast_sha, sidecar_sha=sidecar_sha)
         runs[key] = run
         if run.forecasts == reference:
             default = key
     if default is None:
         raise ValueError("The reference test forecast is absent from the run manifest.")
+    if default != ("test_2023", "full", 42) or demo["reference_model"] != "full_seed42":
+        raise ValueError("The published reference identity is inconsistent.")
+    if version == 3:
+        for name in ("forecasts", "attention", "gate", "volatility_only_forecasts", "backtest_summary",
+                     "equity_curves", "metrics", "run_manifest"):
+            if demo.get(name):
+                demo[name] = str(resolve(demo[name]).relative_to(directory))
+    demo["format_version"] = version
     return demo, runs, default
 
 
@@ -96,8 +135,14 @@ TABLES = {
 }
 
 
-def read_csv(path, required):
-    frame = pd.read_csv(path)
+def read_csv(path, required, expected_sha=None):
+    source = path
+    if expected_sha:
+        contents = path.read_bytes()
+        if sha256(contents).hexdigest() != expected_sha:
+            raise ValueError("Forecast changed after verification of the published study.")
+        source = BytesIO(contents)
+    frame = pd.read_csv(source)
     missing = set(required) - set(frame)
     if missing or frame.empty:
         detail = f"missing columns {sorted(missing)}" if missing else "empty table"
@@ -155,6 +200,9 @@ def market_panel(data_dir):
 def study_table(directory, demo, name):
     required, identity = TABLES[name]
     path = artifact(directory, demo.get(name, name + ".csv"))
+    expected = "seed_summary.csv" if name == "metrics" else name + ".csv"
+    if path != directory / expected:
+        raise ValueError(f"Study table {name} does not point to its declared source.")
     frame = read_csv(path, required.split())
     if "date" in frame:
         dated(frame)
@@ -173,7 +221,7 @@ def study_table(directory, demo, name):
 
 def forecast_frame(run, audit):
     optional = ["trend_prob", "trend_true", "trend_pred", "next_return"]
-    frame = read_csv(run.forecasts, ["date", "ticker", "vol_pred", "vol_true"])
+    frame = read_csv(run.forecasts, ["date", "ticker", "vol_pred", "vol_true"], run.forecast_sha)
     stock_keys(frame)
     finite(frame, ["vol_pred", "vol_true", *[c for c in optional if c in frame]])
     if (frame.vol_true < 0).any():
@@ -189,13 +237,32 @@ def forecast_frame(run, audit):
     row = bounds.iloc[0]
     if len(frame) != row.samples or not frame.date.between(pd.Timestamp(row.first_signal), pd.Timestamp(row.last_signal)).all():
         raise ValueError(f"Forecast dates or sample count disagree with the {run.fold} test audit.")
+    if run.version == 2:
+        expected = read_json(ROOT / "app/review_v2_integrity.json")["forecasts"].get(f"{run.fold}/{run.model}/{run.seed}")
+        if expected is None or any(expected.get(k) != v for k, v in forecast_digests(frame).items()):
+            raise ValueError("Forecast keys or values differ from the published test run.")
     return frame
+
+
+def forecast_digests(frame):
+    """Bind core values and any available direction columns to their native observations."""
+    core = frame[["date", "ticker", "vol_pred", "vol_true"]].copy()
+    core["date"] = pd.to_datetime(core.date).dt.strftime("%Y-%m-%d")
+    columns = {"core": core}
+    for name in ("trend_prob", "trend_true", "trend_pred", "next_return"):
+        if name in frame:
+            columns[name] = frame[[name]].astype(float)
+    return {name: sha256(table.to_csv(index=False, header=False, float_format="%.10f",
+                                      lineterminator="\n").encode()).hexdigest()
+            for name, table in columns.items()}
 
 
 def direction_available(run, metric, frame):
     """Only a jointly trained run with corroborating metadata can show a probability."""
     return (run.model in {"mlp", "full", "market_only", "no_decay", "no_attention"}
             and run.direction_source == "model" and str(metric.direction_trained).lower() == "true"
+            and (run.version != 3 or run.provenance == "learned_probability"
+                 and getattr(metric, "direction_provenance", None) == run.provenance)
             and {"trend_prob", "trend_pred", "trend_true"}.issubset(frame))
 
 
@@ -206,13 +273,18 @@ def period_rows(frame, fold):
     return rows
 
 
-def direction_note(run, frame):
+def direction_note(run, frame, metric=None):
     """Interpret verified control definitions conservatively for revision a19484a."""
-    if "trend_prob" not in frame or run.direction_source != "training_prior":
+    unavailable = "Direction interpretation is unavailable for this run."
+    if run.version == 3 and (run.provenance != PRODUCERS.get(run.model)
+                             or getattr(metric, "direction_provenance", None) != run.provenance
+                             or str(getattr(metric, "direction_trained", None)).lower() != "false"):
+        return unavailable
+    if "trend_prob" not in frame or run.direction_source not in {"training_prior", "always_up"}:
         return "Direction interpretation is unavailable for this run."
     probs = frame.trend_prob
     if run.model == "always_up_historical_vol" and probs.eq(1).all():
-        return "Direction control: always up (fixed output 1.0). The current manifest groups this control with priors."
+        return "Direction control: always up (fixed output 1.0)."
     if run.model == "train_ticker_mean" and frame.groupby("ticker").trend_prob.nunique().eq(1).all():
         return "Direction control: stock-specific training up-rate. The value stays fixed within each stock."
     if run.model in {"volatility_only", "train_prior_mean", "ridge_vol_history"} and probs.nunique() == 1:

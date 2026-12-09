@@ -325,8 +325,10 @@ def test_legacy_diagnostics_require_published_forecast_values(tmp_path):
     assert set(load_diagnostics(local, frame)) == {"attention", "gate"}
     frame.loc[0, "vol_pred"] += .01
     frame.to_csv(forecast, index=False)
+    with pytest.raises(ValueError, match="published test run"):
+        forecast_frame(local, audit)
     with pytest.raises(ValueError, match="published diagnostic pair"):
-        load_diagnostics(local, forecast_frame(local, audit))
+        load_diagnostics(local, frame)
 
 
 def test_optional_gate_only_and_mispaired_files(tmp_path):
@@ -354,3 +356,141 @@ def test_diagnostics_controls_and_missing_channels():
     assert app.metric and "gate" not in app.dataframe[1].value.columns
     select(app, "Model", "mlp")
     assert "no available diagnostic" in app.info[0].value
+
+
+@pytest.mark.parametrize("change", ["ticker_date", "vol_pred", "trend_prob"])
+def test_historical_identity_without_attention(tmp_path, change):
+    directory = ROOT / CORRECTED
+    demo, runs, _ = catalog(directory)
+    run = runs["test_2023", "mlp", 42]
+    frame = pd.read_csv(run.forecasts)
+    if change == "ticker_date":
+        frame.loc[0, "date"] = "2023-01-07"
+    else:
+        frame.loc[0, change] += .013
+    path = tmp_path / run.forecasts.name
+    frame.to_csv(path, index=False)
+    with pytest.raises(ValueError, match="published test run"):
+        forecast_frame(replace(run, forecasts=path), study_table(directory, demo, "split_audit"))
+
+
+@pytest.fixture
+def completed_study(tmp_path):
+    """Member 4 v3 serialization over two real test CSVs, with fixture receipts."""
+    from hashlib import sha256
+    import shutil
+    directory = ROOT / CORRECTED
+    demo = json.loads((directory / "demo_manifest.json").read_text())
+    manifest = json.loads((directory / "run_manifest.json").read_text())
+    prefix = Path("runs/member4/rehearsal")
+    def move_reference(value):
+        return str(prefix / Path(value).relative_to(CORRECTED))
+    def write(path, obj):
+        path.write_text(json.dumps(obj))
+    for key, value in demo.items():
+        if isinstance(value, str) and value.startswith(str(CORRECTED)):
+            demo[key] = move_reference(value)
+    write(tmp_path / "demo_manifest.json", demo)
+    write(tmp_path / "study_status.json", {"status": "complete"})
+    protocol = json.loads((directory / "protocol.json").read_text())
+    protocol["protocol_version"] = 1
+    write(tmp_path / "protocol.json", protocol)
+    manifest.update(format_version=3, direction_provenance_version=1, study_status=str(prefix / "study_status.json"))
+    rows = [r for r in manifest["runs"] if r["split"] == "test" and r["fold"] == "test_2023"
+            and r["model"] in {"full", "always_up_historical_vol"} and r["seed"] in {0, 42}]
+    manifest["runs"] = rows
+    for row in rows:
+        neural = row["model"] == "full"
+        src = ROOT / row["forecasts"]
+        file = tmp_path / src.relative_to(directory)
+        file.parent.mkdir(exist_ok=True)
+        shutil.copyfile(src, file)
+        row.update(forecasts=move_reference(row["forecasts"]), maturity_policy="processed_v1",
+                   direction_provenance="learned_probability" if neural else "always_up",
+                   direction_source="model" if neural else "always_up")
+        if neural:
+            tag = "full_seed42"
+            source = ROOT / row["gate_arrays"]
+            sidecar = file.with_name(file.stem + "_attention.npz")
+            with np.load(source, allow_pickle=False) as z:
+                matrix = z["gate"]
+            frame = pd.read_csv(src)
+            np.savez(sidecar, gate=matrix, dates=frame.date.to_numpy(dtype=str), tickers=frame.ticker.to_numpy(dtype=str))
+            row.update(attention_arrays=None, gate_arrays=move_reference(row["gate_arrays"]))
+            receipt = file.with_name(file.stem + "_provenance.json")
+            row["artifact_provenance"] = str(prefix / receipt.relative_to(tmp_path))
+            meta = file.parent / (tag + "_metrics.json")
+            write(meta, {"model": "finsense_vol", "task": "joint"})
+            checkpoint = sha256(b"fixture checkpoint identity").hexdigest()
+            write(file.parent / (tag + "_run_status.json"), dict(status="complete", phase="complete", tag=tag,
+                                                                 checkpoint_sha256=checkpoint))
+            write(receipt, dict(status="complete", format_version=1,
+                identity=dict(seed=42, split="test", training_objective="joint", checkpoint_sha256=checkpoint,
+                    maturity_policy="processed_v1", feature_policy="eligible_news_v2",
+                    training_metrics_sha256=sha256(meta.read_bytes()).hexdigest(),
+                    context=dict(fold=row["fold"], configuration=next(c for c in protocol["configs"] if c["name"] == "full"),
+                                 protocol=protocol)),
+                artifacts=dict(forecast_sha256=sha256(file.read_bytes()).hexdigest(),
+                               sidecar_sha256=sha256(sidecar.read_bytes()).hexdigest())))
+    write(tmp_path / "run_manifest.json", manifest)
+    shutil.copyfile(directory / "split_audit.csv", tmp_path / "split_audit.csv")
+    return tmp_path
+
+
+def test_completed_study_gate_and_direction(completed_study):
+    from src.visualize_attention import load_diagnostics
+    from app.archive import direction_note
+    demo, runs, key = catalog(completed_study)
+    audit = study_table(completed_study, demo, "split_audit")
+    run = runs[key]
+    frame = forecast_frame(run, audit)
+    assert list(load_diagnostics(run, frame)) == ["gate"]
+    assert direction_available(run, SimpleNamespace(direction_trained=True, direction_provenance="learned_probability"), frame)
+    assert not direction_available(run, SimpleNamespace(direction_trained=True, direction_provenance="always_up"), frame)
+    control = runs["test_2023", "always_up_historical_vol", 0]
+    assert "always up" in direction_note(control, forecast_frame(control, audit),
+                                         SimpleNamespace(direction_trained=False, direction_provenance="always_up"))
+
+
+@pytest.mark.parametrize("change", ["study", "run", "forecast", "gate", "receipt", "source", "maturity", "protocol"])
+def test_completed_study_rejects_inconsistent_evidence(completed_study, change):
+    root = completed_study
+    folder = root / "test_2023"
+    if change == "study":
+        (root / "study_status.json").write_text('{"status":"running"}')
+    elif change == "run":
+        (folder / "full_seed42_run_status.json").write_text('{"status":"failed"}')
+    elif change in {"forecast", "gate"}:
+        path = folder / ("pred_full_seed42_test.csv" if change == "forecast" else "pred_full_seed42_test_attention.npz")
+        with path.open("ab") as f:
+            f.write(b" ")
+    elif change == "receipt":
+        (folder / "pred_full_seed42_test_provenance.json").unlink()
+    elif change == "protocol":
+        obj = json.loads((root / "protocol.json").read_text())
+        obj["input_hashes"]["market_features.csv"] = "mismatch"
+        (root / "protocol.json").write_text(json.dumps(obj))
+    else:
+        path = root / "run_manifest.json"
+        obj = json.loads(path.read_text())
+        row = next(r for r in obj["runs"] if r["model"] == "full")
+        row["direction_provenance" if change == "source" else "maturity_policy"] = "incompatible"
+        path.write_text(json.dumps(obj))
+    with pytest.raises((ValueError, FileNotFoundError)):
+        catalog(root)
+
+
+def test_changed_after_catalog_read(completed_study):
+    from src.visualize_attention import load_diagnostics
+    demo, runs, default = catalog(completed_study)
+    run = runs[default]
+    audit = study_table(completed_study, demo, "split_audit")
+    frame = forecast_frame(run, audit)
+    with run.forecasts.open("ab") as f:
+        f.write(b" ")
+    with pytest.raises(ValueError, match="changed after verification"):
+        forecast_frame(run, audit)
+    with run.gate.open("ab") as f:
+        f.write(b" ")
+    with pytest.raises(ValueError, match="changed after verification"):
+        load_diagnostics(run, frame)

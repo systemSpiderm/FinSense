@@ -8,13 +8,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import views
 from app.archive import archive_dir, catalog
 
-load_catalog = st.cache_data(show_spinner=False)(catalog)
 st.set_page_config(page_title="FinSense-Vol · Historical study", layout="wide")
 
 
 def main():
     directory = archive_dir()
-    demo, runs, default = load_catalog(directory)
+    demo, runs, default = catalog(directory)
     st.sidebar.title("FinSense-Vol")
     st.sidebar.caption("FinTech & Artificial Intelligence")
     page = st.sidebar.radio("Explore", ["Overview", "Market & sentiment", "Forecasts", "Evaluation",
@@ -25,7 +24,8 @@ def main():
     if page in {"Forecasts", "Portfolio", "Model diagnostics"}:
         run = views.run_select(runs, fold, default)
     st.sidebar.divider()
-    st.sidebar.caption("Historical research demo · Corrected review_v2 archive. All outcomes shown were observed retrospectively.")
+    source = "Corrected review_v2 archive" if demo["format_version"] == 2 else "Completed version-3 study"
+    st.sidebar.caption(f"Historical research demo · {source}. All outcomes shown were observed retrospectively.")
     if page == "Overview":
         views.overview(directory, demo, runs)
     elif page == "Market & sentiment":

@@ -7,7 +7,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import sys
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 import pandas as pd
@@ -28,40 +28,58 @@ def calendar_and_news():
 def load_diagnostics(run, frame):
     """Read only the declared channels, retaining native CSV row order.
 
-    Legacy NumPy string keys are object arrays. Only the published NPZ and
-    paired CSV (normalising line endings) may use the legacy loader.
-    Unicode-key exports require no pickle support.
+    Published legacy key buffers are matched to their known row identities
+    without executing pickle. New exports can use ordinary Unicode keys.
     """
     approved = json.loads((ROOT / "app/review_v2_diagnostic_hashes.json").read_text())
+    legacy = json.loads((ROOT / "app/review_v2_integrity.json").read_text())["row_ids"]
     expected = approved.get(f"{run.fold}/{run.model}/{run.seed}")
     files = {}
     for channel, path in (("attention", run.attention), ("gate", run.gate)):
         if path and path.is_file():
             files.setdefault(path, []).append(channel)
+        elif path and run.version == 3:
+            raise ValueError("The completed study's declared diagnostic artifact is missing.")
     result = {}
     for path, channels in files.items():
         if path.parent != run.forecasts.parent or not path.name.startswith(run.forecasts.stem + "_"):
             raise ValueError("Diagnostic path does not belong to this forecast run.")
         contents = path.read_bytes()
-        known_npz = expected is not None and sha256(contents).hexdigest() == expected[1]
+        digest = sha256(contents).hexdigest()
+        if run.sidecar_sha and digest != run.sidecar_sha:
+            raise ValueError("Diagnostic artifact changed after verification of its receipt.")
+        known_npz = expected is not None and digest == expected[1]
+        if run.version == 2 and not known_npz:
+            raise ValueError("Diagnostic values differ from the published historical run.")
         if known_npz and sha256(run.forecasts.read_bytes().replace(b"\r\n", b"\n")).hexdigest() != expected[0]:
             raise ValueError("The forecast file differs from its published diagnostic pair.")
         try:
-            with np.load(BytesIO(contents), allow_pickle=known_npz) as data:
+            with np.load(BytesIO(contents), allow_pickle=False) as data, ZipFile(BytesIO(contents)) as zipped:
                 for key, values in (("tickers", frame.ticker), ("dates", frame.date.dt.strftime("%Y-%m-%d"))):
-                    if key not in data or not np.array_equal(data[key].astype(str), values.to_numpy()):
+                    if key not in data.files:
+                        raise ValueError(f"Missing diagnostic {key}.")
+                    stored = legacy.get(sha256(zipped.read(key + ".npy")).hexdigest())
+                    if stored is None:
+                        aligned = np.array_equal(data[key].astype(str), values.to_numpy())
+                    else:
+                        aligned = stored == sha256("\n".join(values).encode()).hexdigest()
+                    if not aligned:
                         raise ValueError(f"Forecast and diagnostic {key} disagree in native row order.")
+                if run.version == 3 and set(channels) != {"attention", "gate"}.intersection(data.files):
+                    raise ValueError("Diagnostic channels disagree with the completed study manifest.")
                 for channel in channels:
                     if channel not in data:
                         continue
                     matrix = data[channel]
-                    if matrix.shape != (len(frame), 20) or not np.isfinite(matrix).all():
+                    vector_gate = channel == "gate" and matrix.ndim == 3 and matrix.shape[2] > 0
+                    if ((matrix.ndim != 2 and not vector_gate) or matrix.shape[:2] != (len(frame), 20)
+                            or not np.isfinite(matrix).all()):
                         raise ValueError(f"Invalid {channel} dimensions or values.")
                     if ((matrix < 0) | (matrix > 1)).any():
                         raise ValueError(f"Invalid {channel} bounds.")
                     if channel == "attention" and not np.allclose(matrix.sum(axis=1), 1, atol=1e-5):
                         raise ValueError("Attention must sum to one within each input window.")
-                    result[channel] = matrix
+                    result[channel] = matrix.mean(axis=2) if vector_gate else matrix
         except (BadZipFile, EOFError) as error:
             raise ValueError("Unreadable diagnostic export.") from error
     return result

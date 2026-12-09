@@ -8,8 +8,6 @@ from app.archive import (DAILY, DECAY, ROOT, direction_available, direction_note
 from app.charts import COLORS, r2_chart, time_series
 
 load_panel = st.cache_data(show_spinner=False)(market_panel)
-load_table = st.cache_data(show_spinner=False)(study_table)
-load_forecast = st.cache_data(show_spinner=False)(forecast_frame)
 
 MODELS = {
     "full": "Full joint model", "mlp": "Market MLP", "market_only": "Strict market-only",
@@ -56,16 +54,18 @@ def overview(directory, demo, runs):
     st.title("Forecasting five-session volatility")
     st.write("Can financial news improve on a stock’s recent price history? FinSense-Vol tests this question across five US stocks using archived forecasts from 2021–2023.")
     panel = load_panel(ROOT / "data/processed")
-    audit = test_rows(load_table(directory, demo, "split_audit"))
+    audit = test_rows(study_table(directory, demo, "split_audit"))
     a, b, c = st.columns(3)
     a.metric("Stocks", f"{panel.ticker.nunique()}")
     b.metric("Market and sentiment rows", f"{len(panel):,}")
     c.metric("Evaluated stock-days¹", f"{audit.samples.sum():,}")
     st.caption("¹ Sum across the three historical test periods, counting each stock and date once. The 2023 test ends in October.")
     st.subheader("How much of the variation did the full model explain?")
-    summary = test_rows(load_table(directory, demo, "metrics"))
+    summary = test_rows(study_table(directory, demo, "metrics"))
     r2_chart(summary.loc[summary.model.eq("full")])
-    st.write("The full model explains some of the differences across stocks. Tracking changes in a single stock’s risk is harder. Two of the three within-stock scores fall below zero.")
+    full = summary.loc[summary.model.eq("full")]
+    st.write(f"Within-stock R² is negative in {int(full.within_ticker_r2_mean.lt(0).sum())} of {len(full)} periods. "
+             "A negative value means the forecasts have greater squared error than the within-stock reference.")
     st.subheader("From a headline to a historical forecast")
     st.markdown("The panel covers **" + ", ".join(sorted(panel.ticker.unique())) + "** from "
                 + f"{panel.date.min():%d %b %Y} to {panel.date.max():%d %b %Y}. "
@@ -115,7 +115,7 @@ def market():
 
 
 def forecasts(directory, demo, run):
-    frame = load_forecast(run, load_table(directory, demo, "split_audit"))
+    frame = forecast_frame(run, study_table(directory, demo, "split_audit"))
     ticker = pick("Stock", sorted(frame.ticker.unique()), "NVDA")
     stock = frame.loc[frame.ticker.eq(ticker)].sort_values("date")
     date = pick("Forecast origin", stock.date.dt.strftime("%Y-%m-%d"), stock.date.iloc[-1].strftime("%Y-%m-%d"))
@@ -131,7 +131,7 @@ def forecasts(directory, demo, run):
     time_series(stock, ["vol_pred", "vol_true"], {"vol_pred": "Forecast", "vol_true": "Realised"},
                 "Annualised volatility", percent=True, date_title="Forecast origin", marker=origin)
     st.caption("The vertical rule marks the selected origin. Each realised value uses the sample standard deviation of the next five session log returns, annualised by √252. Outcomes became observable after the forecast.")
-    metrics = load_table(directory, demo, "all_metrics")
+    metrics = study_table(directory, demo, "all_metrics")
     scores = metrics.loc[metrics.fold.eq(run.fold) & metrics.model.eq(run.model) & metrics.seed.eq(run.seed) & metrics.split.eq("test")]
     if len(scores) != 1:
         raise ValueError("The run has no unique matching test score.")
@@ -146,12 +146,12 @@ def forecasts(directory, demo, run):
             st.dataframe(stock[["date", "trend_prob", "trend_pred", "trend_true"]], hide_index=True)
         st.caption("Direction accuracy across the study was close to the always-up baseline. These trials did not establish reliable next-day direction forecasting.")
     else:
-        st.info(direction_note(run, frame))
+        st.info(direction_note(run, frame, scores.iloc[0]))
 
 
 def optional_table(directory, demo, name):
     try:
-        return load_table(directory, demo, name)
+        return study_table(directory, demo, name)
     except FileNotFoundError:
         st.info(f"The optional {name} export is unavailable in this archive.")
         return None
@@ -159,13 +159,13 @@ def optional_table(directory, demo, name):
 
 def evaluation(directory, demo, fold):
     st.title("Model performance")
-    summary = test_rows(load_table(directory, demo, "metrics"))
+    summary = test_rows(study_table(directory, demo, "metrics"))
     full = summary.loc[summary.model.eq("full")]
     st.subheader("Pooled and within-stock R²")
     r2_chart(full)
     st.caption("Both scores use the same forecast errors. Pooled R² compares them with variation around the overall test mean. Within-stock R² uses variation around each stock’s realised test mean. A negative score means the forecast has greater squared error than that diagnostic reference.")
     rows = period_rows(summary, fold).copy()
-    individual = period_rows(test_rows(load_table(directory, demo, "all_metrics")), fold).copy()
+    individual = period_rows(test_rows(study_table(directory, demo, "all_metrics")), fold).copy()
     st.subheader(f"{fold[-4:]} test results")
     mode = st.radio("Comparison", ["Mean across runs", "Individual runs"], horizontal=True)
     if mode == "Mean across runs":
@@ -196,7 +196,7 @@ def evaluation(directory, demo, fold):
 def ablations(directory, demo):
     st.title("What does each model component add?")
     st.write("Each comparison pairs the same seed and test period. A positive difference means the variant made larger volatility errors than the full model.")
-    pairs = load_table(directory, demo, "paired_seed_differences")
+    pairs = study_table(directory, demo, "paired_seed_differences")
     pairs = pairs[pairs.reference.eq("full") & pairs.candidate.isin(ABLATIONS)].copy()
     if pairs.empty:
         st.info("No paired component comparisons are available.")
@@ -215,7 +215,9 @@ def ablations(directory, demo):
             "seeds_with_lower_rmse": "Seeds favouring variant", "seeds": "Total seeds"}
     st.dataframe(rows[list(cols)].rename(columns=cols).round(4), hide_index=True)
     if choice == "market_only":
-        st.caption("The archive has no eligible-volume-only ablation. The full news bundle improves mean RMSE over strict market-only in one of three periods.")
+        wins = int(rows.mean_delta_rmse.gt(0).sum())
+        st.caption(f"The full news bundle has lower mean RMSE than strict market-only in {wins} of {len(rows)} periods. "
+                   "This comparison changes eligible news volume and sentiment together.")
     elif choice == "no_decay":
         st.caption("The effect of including the historical decay channels varies across periods.")
 
@@ -224,7 +226,7 @@ def portfolio(directory, demo, run):
     st.title("Historical portfolio results")
     st.caption(f"{run.fold[-4:]} test  /  {MODELS.get(run.model, run.model)}  /  "
                + (f"seed {run.seed}" if run.seed else "deterministic baseline"))
-    all_rows = period_rows(load_table(directory, demo, "backtest_summary"), run.fold)
+    all_rows = period_rows(study_table(directory, demo, "backtest_summary"), run.fold)
     rows = all_rows.loc[all_rows.model.eq(run.model) & all_rows.seed.eq(run.seed)]
     if rows.empty:
         st.info("This run has no archived portfolio summary.")
@@ -262,7 +264,7 @@ def portfolio(directory, demo, run):
         rows[col] = rows[col].map("{:.2%}".format)
     st.dataframe(rows[list(cols)].rename(columns=cols).round(3), use_container_width=True, hide_index=True)
     st.caption("Signals formed at one close execute at the following close. Costs apply to one-way turnover and cash earns zero. Both sizing rules target 15% volatility. Fixed-exposure controls show how holding cash changes risk and return.")
-    st.write("In the full model’s seed-42 comparison at 10 bps, historical-volatility sizing earned higher returns and Sharpe ratios than forecast-based sizing in all three periods. These retrospective results do not establish future profitability.")
+    st.write("In the published review_v2 full-model comparison at 10 bps and seed 42, historical-volatility sizing earned higher returns and Sharpe ratios in all three periods. Compare the selected run and cost in the table above.")
 
 
 def diagnostics(directory, demo, run):
@@ -271,8 +273,8 @@ def diagnostics(directory, demo, run):
                                          entropy, load_diagnostics, window_for)
 
     st.title("Inside a historical forecast")
-    frame = load_forecast(run, load_table(directory, demo, "split_audit"))
-    matrices = st.cache_data(show_spinner=False)(load_diagnostics)(run, frame)
+    frame = forecast_frame(run, study_table(directory, demo, "split_audit"))
+    matrices = load_diagnostics(run, frame)
     if not matrices:
         st.info("This run has no available diagnostic arrays. Its archived predictions are available under Forecasts.")
         return

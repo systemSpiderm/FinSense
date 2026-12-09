@@ -147,7 +147,7 @@ The initial hypothesis anticipated that dated sentiment would help a recurrent m
 
 ### Replaying the analysis
 
-The source revision is **a19484a**, feature policy **eligible_news_v2**. The corrected test files contain 1,235, 1,230 and 1,010 stock-date observations per run. The 2023 archive ends at the October 20 forecast origin. The source archive has already been examined during development. The 2023 period is partial, five-session targets overlap, and adjacent stocks share market shocks. Unit-level scores and fixed-seed block intervals answer different questions from seed variability.
+All results use the **a19484a** archive, the **eligible_news_v2** feature policy and the **processed_v1** label calendar. The three test periods contain 1,235, 1,230 and 1,010 stock-days per run. The last 2023 origin is October 20. A subsequent raw-calendar check identified ten additional stock-days whose labels mature on October 30 or 31. Those observations fall outside the reported evaluation. The 2023 period is partial, five-session targets overlap, and the five stocks share market shocks. We examined these periods during development. [Calendar correction](https://github.com/systemSpiderm/FinSense/pull/4)
 
 Run the dashboard from the repository root with `python -m streamlit run app/streamlit_app.py`. The Model diagnostics page defaults to the May 25 NVDA case for the reference run. Recreate Figure 3 with `python src/visualize_attention.py --out nvda_case.png`. Changing the period, seed, ticker or date selects another archived forecast. Both workflows use saved outputs and the ticker’s trading calendar.
 
