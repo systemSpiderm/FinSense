@@ -1,0 +1,20 @@
+{
+  "feature_policy": "eligible_news_v2",
+  "tests_passed": 48,
+  "prediction_csvs": 132,
+  "attention_npzs": 72,
+  "portfolio_scenarios": 1386,
+  "equity_rows": 48440,
+  "neural_training_runs": 54,
+  "main_matrix_training_runs": 9,
+  "main_matrix_prediction_csvs": 26,
+  "input_hashes_unchanged": true,
+  "historical_artifact_files_unchanged": 408,
+  "csv_npz_keys_aligned": true,
+  "metrics_recomputed": true,
+  "same_targets_and_split_keys_as_archive": true,
+  "manifests_validated": true,
+  "feature_contracts_validated": true,
+  "equity_summary_recomputed": true,
+  "legacy_checkpoint_replay_rows": 1010
+}
