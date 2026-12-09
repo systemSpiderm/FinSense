@@ -394,8 +394,13 @@ def main(argv: Optional[List[str]] = None) -> None:
         )
         payload_npz = {
             "attention": attention.astype(np.float32),
-            "dates": frame["date"].to_numpy(),
-            "tickers": frame["ticker"].to_numpy(),
+            # Row keys must be real NumPy string arrays. A pandas object array
+            # would be pickled into the NPZ, and every consumer loads these
+            # sidecars with allow_pickle=False (Member 4's artifact checks and
+            # Member 5's version-3 diagnostic reader), so the export would fail
+            # to open. The canonical YYYY-MM-DD formatting is preserved.
+            "dates": np.asarray(frame["date"], dtype=str),
+            "tickers": np.asarray(frame["ticker"], dtype=str),
         }
         if gate is not None:
             payload_npz["gate"] = gate.astype(np.float32)

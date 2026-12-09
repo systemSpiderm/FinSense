@@ -6,6 +6,7 @@ import copy
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 from torch.utils.data import DataLoader
@@ -412,3 +413,106 @@ def test_invalid_maturity_creates_no_prediction_or_sidecar_files(monkeypatch, tm
     assert not attn.exists()
     assert list(tmp_path.glob("*.csv")) == []
     assert list(tmp_path.glob("*.npz")) == []
+
+
+# --------------------------------------------------------------------------- #
+# Diagnostic sidecar serialization (producer/consumer compatibility)
+# --------------------------------------------------------------------------- #
+
+
+def synthetic_checkpoint(tmp_path: Path, bundle, hidden: int = 8):
+    """Build an untrained scratch checkpoint so the exporter can be exercised."""
+    n_market = len(bundle.meta["market_features"])
+    n_sentiment = len(bundle.meta["sentiment_features"])
+    model = build_model(
+        "finsense_vol",
+        n_market=n_market,
+        n_sentiment=n_sentiment,
+        seq_len=bundle.seq_len,
+        hidden=hidden,
+        dropout=0.0,
+        fusion="gated",
+        attention=True,
+    )
+    payload = {
+        "model_name": "finsense_vol",
+        "state_dict": model.state_dict(),
+        "config": {
+            "n_market": n_market,
+            "n_sentiment": n_sentiment,
+            "seq_len": bundle.seq_len,
+            "hidden": hidden,
+            "dropout": 0.0,
+            "fusion": "gated",
+            "attention": True,
+        },
+        "scaler": bundle.scaler.to_dict(),
+        "meta": copy.deepcopy(bundle.meta),
+        "train_args": {
+            "feature_policy": bundle.meta["feature_policy"],
+            "use_decay": bundle.meta["use_decay"],
+        },
+    }
+    path = tmp_path / "scratch_checkpoint.pt"
+    torch.save(payload, path)
+    return path, model
+
+
+def test_diagnostic_export_loads_without_pickle(tmp_path, bundle):
+    """Members 4 and 5 read these sidecars with allow_pickle=False."""
+    ckpt, _ = synthetic_checkpoint(tmp_path, bundle)
+    out = tmp_path / "pred.csv"
+    diag = tmp_path / "diag.npz"
+
+    inference_main([
+        "--ckpt", str(ckpt), "--split", "test",
+        "--out", str(out), "--attn-out", str(diag),
+    ])
+
+    with np.load(diag, allow_pickle=False) as data:
+        files = set(data.files)
+        dates = data["dates"]
+        tickers = data["tickers"]
+        attention = data["attention"]
+        gate = data["gate"]
+
+    assert files == {"attention", "gate", "dates", "tickers"}
+    assert dates.dtype.kind == "U", f"dates must be unicode, got {dates.dtype}"
+    assert tickers.dtype.kind == "U", f"tickers must be unicode, got {tickers.dtype}"
+
+    frame = pd.read_csv(out)
+    np.testing.assert_array_equal(dates, frame["date"].to_numpy())
+    np.testing.assert_array_equal(tickers, frame["ticker"].to_numpy())
+
+    assert attention.shape == (len(frame), bundle.seq_len)
+    assert gate.shape == (len(frame), bundle.seq_len)
+    assert np.allclose(attention.sum(axis=1), 1.0, atol=1e-5)
+    assert np.isfinite(attention).all() and np.isfinite(gate).all()
+
+
+def test_diagnostic_values_match_inference_results(tmp_path, bundle):
+    """The exported matrices must be the same values, in the same row order."""
+    ckpt, model = synthetic_checkpoint(tmp_path, bundle)
+    out = tmp_path / "pred.csv"
+    diag = tmp_path / "diag.npz"
+
+    inference_main([
+        "--ckpt", str(ckpt), "--split", "test",
+        "--out", str(out), "--attn-out", str(diag),
+    ])
+
+    loader = DataLoader(bundle.test, batch_size=128, shuffle=False)
+    expected = collect_predictions(model, loader, bundle.scaler, torch.device("cpu"))
+    order = expected["frame"].sort_values(["ticker", "date"]).index.to_numpy()
+
+    with np.load(diag, allow_pickle=False) as data:
+        np.testing.assert_allclose(data["attention"], expected["attention"][order], atol=1e-6)
+        np.testing.assert_allclose(data["gate"], expected["gate"][order], atol=1e-6)
+
+        frame = pd.read_csv(out)
+        np.testing.assert_array_equal(
+            data["dates"], frame["date"].to_numpy()
+        )
+        np.testing.assert_array_equal(
+            data["tickers"], frame["ticker"].to_numpy()
+        )
