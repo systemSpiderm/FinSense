@@ -265,7 +265,73 @@ def _assign_split(realised: pd.Timestamp, train_end: pd.Timestamp, val_end: pd.T
     return "test"
 
 
-def raw_label_maturities(path: str | Path, horizon: int = FORWARD_HORIZON) -> pd.Series:
+def read_reference_calendar(path: str | Path) -> pd.DatetimeIndex:
+    """Read and validate an explicitly supplied expected trading calendar.
+
+    The file must contain a ``date`` column of unique ISO dates.  Weekends are
+    rejected because no US equity session falls on one; holidays simply do not
+    appear, which is what distinguishes them from a missing session.
+    """
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"Reference calendar not found at {path}")
+
+    frame = pd.read_csv(path)
+    if "date" not in frame.columns:
+        raise ValueError("Reference calendar must contain a 'date' column")
+
+    dates = pd.to_datetime(frame["date"], errors="raise")
+    if dates.isna().any():
+        raise ValueError("Reference calendar contains missing dates")
+    if dates.duplicated().any():
+        raise ValueError("Reference calendar contains duplicate dates")
+
+    calendar = pd.DatetimeIndex(dates.dt.normalize().unique()).sort_values()
+    if len(calendar) == 0:
+        raise ValueError("Reference calendar is empty")
+    if (calendar.dayofweek >= 5).any():
+        bad = calendar[calendar.dayofweek >= 5][:3]
+        raise ValueError(f"Reference calendar contains weekend sessions: {list(bad)}")
+    return calendar
+
+
+def expected_trading_sessions(
+    raw: pd.DataFrame,
+    reference_calendar: Optional[pd.DatetimeIndex] = None,
+) -> pd.DatetimeIndex:
+    """Return the expected session sequence used to measure maturity.
+
+    Without an explicit reference the union of every ticker's observations is
+    the best available calendar.  That detects a session dropped for one ticker,
+    but not a session dropped for every ticker, because nothing in the bundle
+    records it.  Supplying a validated reference calendar closes that gap.
+    """
+    observed = pd.DatetimeIndex(pd.to_datetime(raw["date"]).unique()).sort_values()
+    if reference_calendar is None:
+        return observed
+
+    extra = observed.difference(reference_calendar)
+    if len(extra):
+        raise ValueError(
+            f"{len(extra)} raw sessions are absent from the reference calendar; "
+            f"first: {extra[0].date()}"
+        )
+    return reference_calendar
+
+
+def calendar_digest(calendar: pd.DatetimeIndex) -> str:
+    """Stable digest of a session sequence, used to bind a checkpoint to it."""
+    import hashlib
+
+    payload = "\n".join(date.strftime("%Y-%m-%d") for date in calendar)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def raw_label_maturities(
+    path: str | Path,
+    horizon: int = FORWARD_HORIZON,
+    reference_calendar: Optional[pd.DatetimeIndex] = None,
+) -> pd.Series:
     """Return the session on which each raw-calendar label becomes complete.
 
     Member 1 defines ``target_vol_5d`` as the standard deviation of the log
@@ -274,6 +340,12 @@ def raw_label_maturities(path: str | Path, horizon: int = FORWARD_HORIZON) -> pd
     lets those five forward sessions cross the end of the processed panel, which
     is exactly where the historical position-based calculation loses valid
     observations.
+
+    Maturity is measured on the **expected** session sequence, never by counting
+    rows: a missing session must invalidate or reject the affected window rather
+    than silently move the maturity date one session later.  Each ticker is
+    checked against the expected calendar inside its own coverage, so a valid
+    history that simply ends earlier is not treated as a gap.
 
     The result is indexed by ``(ticker, date)`` and holds ``NaT`` where the
     forward window is incomplete.  Future prices are used **only** to decide
@@ -300,19 +372,40 @@ def raw_label_maturities(path: str | Path, horizon: int = FORWARD_HORIZON) -> pd
 
     raw = raw.sort_values(keys).reset_index(drop=True)
 
-    close = pd.to_numeric(raw["close"], errors="coerce")
-    close = close.where(np.isfinite(close) & close.gt(0))
-    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        log_return = np.log(close / close.groupby(raw["ticker"]).shift(1))
+    calendar = expected_trading_sessions(raw, reference_calendar)
 
-    complete = np.zeros(len(raw), dtype=bool)
-    maturity = np.full(len(raw), np.datetime64("NaT", "ns"), dtype="datetime64[ns]")
+    tickers: List[str] = []
+    dates_out: List[pd.Timestamp] = []
+    maturity_out: List[pd.Timestamp] = []
 
-    for _, group in raw.groupby("ticker", sort=False):
-        idx = group.index.to_numpy()
-        n = len(idx)
-        returns = log_return.loc[idx].to_numpy(dtype=float)
-        valid = np.isfinite(returns)
+    for ticker, group in raw.groupby("ticker", sort=True):
+        group = group.sort_values("date")
+        observed = pd.DatetimeIndex(group["date"])
+        first, last = observed[0], observed[-1]
+
+        # Coverage boundaries are legitimate; a gap inside them is not.
+        required = calendar[(calendar >= first) & (calendar <= last)]
+        if len(required) == 0:
+            raise ValueError(f"No expected trading sessions found for {ticker}")
+
+        missing = required.difference(observed)
+        if len(missing):
+            preview = ", ".join(date.strftime("%Y-%m-%d") for date in missing[:5])
+            raise ValueError(
+                f"{len(missing)} trading session(s) are missing for {ticker} "
+                f"between {first.date()} and {last.date()}: {preview}"
+            )
+
+        close = pd.Series(
+            pd.to_numeric(group["close"], errors="coerce").to_numpy(dtype=float),
+            index=observed,
+        ).reindex(required)
+        close = close.where(np.isfinite(close) & close.gt(0))
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            log_return = np.log(close / close.shift(1))
+
+        valid = np.isfinite(log_return.to_numpy(dtype=float))
+        n = len(required)
 
         window_ok = np.ones(n, dtype=bool)
         for offset in range(1, horizon + 1):
@@ -321,23 +414,22 @@ def raw_label_maturities(path: str | Path, horizon: int = FORWARD_HORIZON) -> pd
                 shifted[: n - offset] = valid[offset:]
             window_ok &= shifted
 
-        dates = group["date"].to_numpy()
-        series = np.full(n, np.datetime64("NaT", "ns"), dtype="datetime64[ns]")
+        # Maturity is the expected session `horizon` steps ahead -- never a row
+        # count -- so an invalid price or a short window cannot shift the date.
+        maturity = np.full(n, np.datetime64("NaT", "ns"), dtype="datetime64[ns]")
         if horizon < n:
-            series[: n - horizon] = dates[horizon:]
-        series[~window_ok] = np.datetime64("NaT", "ns")
+            maturity[: n - horizon] = required[horizon:].to_numpy()
+        maturity[~window_ok] = np.datetime64("NaT", "ns")
 
-        complete[idx] = window_ok
-        maturity[idx] = series
+        tickers.extend([str(ticker)] * n)
+        dates_out.extend(required.to_list())
+        maturity_out.extend(pd.to_datetime(maturity).to_list())
 
-    result = pd.Series(
-        maturity,
-        index=pd.MultiIndex.from_arrays(
-            [raw["ticker"].astype(str), raw["date"]], names=keys
-        ),
+    return pd.Series(
+        pd.to_datetime(maturity_out),
+        index=pd.MultiIndex.from_arrays([tickers, dates_out], names=keys),
         name="label_maturity",
     )
-    return result
 
 
 def build_sample_index(
@@ -649,6 +741,7 @@ def build_datasets(
     feature_policy: str = "eligible_news_v2",
     maturity_policy: str = "processed_v1",
     raw_calendar_path: Optional[str | Path] = None,
+    reference_calendar_path: Optional[str | Path] = None,
 ) -> DatasetBundle:
     """Load the panel, build windows and fit scalers on the training slice only.
 
@@ -666,13 +759,23 @@ def build_datasets(
     df = load_panel(csv_dir, use_sentiment=use_sentiment, use_decay=use_decay, feature_policy=feature_policy)
 
     label_maturities: Optional[pd.Series] = None
+    reference_digest: Optional[str] = None
     if maturity_policy == "raw_calendar_v2":
         raw_path = (
             Path(raw_calendar_path)
             if raw_calendar_path
             else Path(csv_dir).parent / "raw" / "market_ohlcv_raw.csv"
         )
-        label_maturities = raw_label_maturities(raw_path, horizon=FORWARD_HORIZON)
+        reference = (
+            read_reference_calendar(reference_calendar_path)
+            if reference_calendar_path
+            else None
+        )
+        label_maturities = raw_label_maturities(
+            raw_path, horizon=FORWARD_HORIZON, reference_calendar=reference
+        )
+        if reference is not None:
+            reference_digest = calendar_digest(reference)
 
         processed_keys = pd.MultiIndex.from_arrays(
             [df["ticker"].astype(str), df["date"]], names=["ticker", "date"]
@@ -716,6 +819,7 @@ def build_datasets(
         "market_features": columns,
         "feature_policy": feature_policy,
         "maturity_policy": maturity_policy,
+        "reference_calendar_digest": reference_digest,
         "news_count_source": ("news_count" if feature_policy == "legacy_v1" else "sentiment_news_count" if use_sentiment else None),
         "sentiment_features": SENTIMENT_FEATURES if use_sentiment else [],
         "forward_horizon": FORWARD_HORIZON,

@@ -16,7 +16,12 @@ from dataset import (
     build_datasets,
     market_feature_columns,
 )
-from inference import collect_predictions, main as inference_main, validate_inference_contract
+from inference import (
+    collect_predictions,
+    main as inference_main,
+    resolve_maturity_policy,
+    validate_inference_contract,
+)
 from models import build_model
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -313,3 +318,97 @@ def test_invalid_checkpoint_fails_before_writing_predictions(tmp_path, monkeypat
         ])
 
     assert not out.exists()
+
+
+# --------------------------------------------------------------------------- #
+# V3 Fix C — contradictory maturity metadata
+# --------------------------------------------------------------------------- #
+
+
+def maturity_payload(
+    meta_policy: object = "sentinel-unset",
+    args_policy: object = "sentinel-unset",
+) -> dict:
+    payload = make_payload()
+    payload["meta"].pop("maturity_policy", None)
+    payload["train_args"].pop("maturity_policy", None)
+    if meta_policy != "sentinel-unset":
+        payload["meta"]["maturity_policy"] = meta_policy
+    if args_policy != "sentinel-unset":
+        payload["train_args"]["maturity_policy"] = args_policy
+    return payload
+
+
+@pytest.mark.parametrize("policy", ["processed_v1", "raw_calendar_v2"])
+def test_maturity_both_fields_agree_is_accepted(policy):
+    payload = maturity_payload(policy, policy)
+    assert resolve_maturity_policy(payload["meta"], payload["train_args"]) == policy
+    validate_inference_contract(payload)
+
+
+def test_maturity_both_fields_absent_defaults_to_processed_v1():
+    payload = maturity_payload()
+    assert resolve_maturity_policy(payload["meta"], payload["train_args"]) == "processed_v1"
+
+
+def test_maturity_contradictory_fields_are_rejected():
+    for meta_policy, args_policy in [
+        ("processed_v1", "raw_calendar_v2"),
+        ("raw_calendar_v2", "processed_v1"),
+    ]:
+        payload = maturity_payload(meta_policy, args_policy)
+        with pytest.raises(ValueError, match="Contradictory checkpoint maturity"):
+            resolve_maturity_policy(payload["meta"], payload["train_args"])
+        with pytest.raises(ValueError, match="Contradictory checkpoint maturity"):
+            validate_inference_contract(payload)
+
+
+@pytest.mark.parametrize("bad", ["mystery_v9", None, 1, True, ""])
+def test_maturity_invalid_values_are_rejected(bad):
+    with pytest.raises(ValueError, match="Invalid (checkpoint|training) maturity policy"):
+        resolve_maturity_policy({"maturity_policy": bad}, {})
+    with pytest.raises(ValueError, match="Invalid (checkpoint|training) maturity policy"):
+        resolve_maturity_policy({}, {"maturity_policy": bad})
+
+
+def test_maturity_single_field_is_accepted_when_valid():
+    assert resolve_maturity_policy({"maturity_policy": "raw_calendar_v2"}, {}) == "raw_calendar_v2"
+    assert resolve_maturity_policy({}, {"maturity_policy": "processed_v1"}) == "processed_v1"
+
+
+def test_maturity_is_validated_before_dataset_construction(monkeypatch, tmp_path):
+    payload = maturity_payload("processed_v1", "raw_calendar_v2")
+
+    def explode(*args, **kwargs):
+        raise AssertionError("dataset construction must not run for an invalid checkpoint")
+
+    monkeypatch.setattr("inference.load_checkpoint", lambda path, device: (torch.nn.Identity(), payload))
+    monkeypatch.setattr("inference.build_datasets", explode)
+
+    with pytest.raises(ValueError, match="Contradictory checkpoint maturity"):
+        inference_main([
+            "--ckpt", str(tmp_path / "bad.pt"),
+            "--split", "test",
+            "--out", str(tmp_path / "pred.csv"),
+        ])
+
+
+def test_invalid_maturity_creates_no_prediction_or_sidecar_files(monkeypatch, tmp_path):
+    payload = maturity_payload("processed_v1", "raw_calendar_v2")
+    monkeypatch.setattr("inference.load_checkpoint", lambda path, device: (torch.nn.Identity(), payload))
+
+    out = tmp_path / "pred_invalid.csv"
+    attn = tmp_path / "pred_invalid_attention.npz"
+
+    with pytest.raises(ValueError, match="Contradictory checkpoint maturity"):
+        inference_main([
+            "--ckpt", str(tmp_path / "bad.pt"),
+            "--split", "test",
+            "--out", str(out),
+            "--attn-out", str(attn),
+        ])
+
+    assert not out.exists()
+    assert not attn.exists()
+    assert list(tmp_path.glob("*.csv")) == []
+    assert list(tmp_path.glob("*.npz")) == []

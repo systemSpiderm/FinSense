@@ -251,6 +251,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=None,
         help="Raw OHLCV CSV for raw_calendar_v2; defaults to data/raw/market_ohlcv_raw.csv",
     )
+    parser.add_argument(
+        "--reference-calendar",
+        default=None,
+        help=(
+            "Optional CSV with a 'date' column defining the expected trading "
+            "sessions. Needed to detect a session missing from every ticker."
+        ),
+    )
     parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
@@ -317,6 +325,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         feature_policy=args.feature_policy,
         maturity_policy=args.maturity_policy,
         raw_calendar_path=args.raw_calendar,
+        reference_calendar_path=args.reference_calendar,
     )
     train_positions = [sample.end for sample in bundle.train.samples]
     bundle.meta["train_trend_prior"] = float(bundle.train.raw_trend[train_positions].mean())

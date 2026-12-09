@@ -31,7 +31,9 @@ from dataset import (
     SENTIMENT_FEATURES,
     FeatureScaler,
     build_datasets,
+    calendar_digest,
     market_feature_columns,
+    read_reference_calendar,
 )
 from train import REPO_ROOT, load_checkpoint, resolve_device
 
@@ -39,6 +41,50 @@ from train import REPO_ROOT, load_checkpoint, resolve_device
 # --------------------------------------------------------------------------- #
 # Checkpoint contract validation
 # --------------------------------------------------------------------------- #
+
+
+def resolve_maturity_policy(
+    meta: Dict[str, object], train_args: Dict[str, object]
+) -> str:
+    """Resolve the checkpoint's target-maturity policy without guessing.
+
+    Current training runs write the policy into both ``meta`` and ``train_args``,
+    so the two must agree.  Contradictory metadata would silently change which
+    labels are mature, so it is rejected rather than resolved in favour of one
+    field.
+
+    Compatibility rules:
+    * both fields absent  -> historical ``processed_v1`` (legacy checkpoints);
+    * both fields present -> must be valid and identical;
+    * exactly one field   -> accepted only if it names a supported policy, which
+      keeps checkpoints from either side of the field's introduction readable.
+    """
+    has_meta = "maturity_policy" in meta
+    has_args = "maturity_policy" in train_args
+    meta_policy = meta.get("maturity_policy")
+    args_policy = train_args.get("maturity_policy")
+
+    def _validate(value: object, label: str) -> str:
+        if not isinstance(value, str) or value not in MATURITY_POLICIES:
+            raise ValueError(f"Invalid {label}: {value!r}")
+        return value
+
+    if has_meta:
+        _validate(meta_policy, "checkpoint maturity policy")
+    if has_args:
+        _validate(args_policy, "training maturity policy")
+
+    if has_meta and has_args and meta_policy != args_policy:
+        raise ValueError(
+            "Contradictory checkpoint maturity policies: "
+            f"meta={meta_policy!r}, train_args={args_policy!r}"
+        )
+
+    if has_meta:
+        return str(meta_policy)
+    if has_args:
+        return str(args_policy)
+    return "processed_v1"
 
 
 def validate_inference_contract(
@@ -118,9 +164,7 @@ def validate_inference_contract(
     if train_args.get("use_decay", use_decay) != use_decay:
         raise ValueError("Inconsistent decay configuration between checkpoint sections")
 
-    maturity_policy = meta.get("maturity_policy", "processed_v1")
-    if maturity_policy not in MATURITY_POLICIES:
-        raise ValueError(f"Unknown checkpoint maturity policy: {maturity_policy!r}")
+    maturity_policy = resolve_maturity_policy(meta, train_args)
 
     if "scaler" not in payload:
         raise ValueError("Checkpoint is missing its scaler")
@@ -152,6 +196,33 @@ def validate_inference_contract(
         raise ValueError("Invalid target scaler")
 
     return policy, use_sentiment, use_decay, scaler
+
+
+def resolve_reference_calendar(
+    meta: Dict[str, object], supplied: Optional[str]
+) -> Optional[str]:
+    """Bind a checkpoint to the expected-session calendar it was built with.
+
+    A reference calendar changes which labels are mature, so replaying with a
+    different (or missing) calendar would silently change the evaluated sample
+    keys.  The checkpoint stores only a digest; the caller must supply the file.
+    """
+    digest = meta.get("reference_calendar_digest")
+    if digest is None:
+        if supplied:
+            raise ValueError(
+                "Checkpoint was not built with a reference calendar; supplying "
+                "one would change its evaluated sample keys"
+            )
+        return None
+    if not supplied:
+        raise ValueError(
+            "Checkpoint records a reference-calendar digest; pass --reference-calendar"
+        )
+    calendar = read_reference_calendar(supplied)
+    if calendar_digest(calendar) != digest:
+        raise ValueError("Reference calendar does not match the checkpoint digest")
+    return supplied
 
 
 def collect_predictions(
@@ -236,6 +307,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=None,
         help="Raw OHLCV CSV for raw_calendar_v2 checkpoints; defaults to data/raw/market_ohlcv_raw.csv",
     )
+    parser.add_argument(
+        "--reference-calendar",
+        default=None,
+        help=(
+            "CSV with a 'date' column. Required when the checkpoint records a "
+            "reference-calendar digest."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -253,6 +332,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     meta = payload["meta"]
     cfg = payload["config"]
     seq_len = args.seq_len or cfg["seq_len"]
+    reference_calendar = resolve_reference_calendar(meta, args.reference_calendar)
+    maturity_policy = resolve_maturity_policy(meta, payload.get("train_args") or {})
 
     bundle = build_datasets(
         args.data_dir,
@@ -265,8 +346,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         purge_boundaries=meta.get("purge_boundaries", False),
         test_end=meta.get("test_end"),
         feature_policy=feature_policy,
-        maturity_policy=meta.get("maturity_policy", "processed_v1"),
+        maturity_policy=maturity_policy,
         raw_calendar_path=args.raw_calendar,
+        reference_calendar_path=reference_calendar,
     )
     if args.split == "all":
         from torch.utils.data import ConcatDataset

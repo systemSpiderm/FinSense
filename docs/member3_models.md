@@ -103,8 +103,11 @@ stored in the checkpoint.
 ## 4. Training protocol
 
 ```bash
-python src/run_experiments.py --out-dir results/member3/scratch_<date> --epochs 50
+python src/run_experiments.py --out-dir scratch/member3_run_001 --epochs 50
 ```
+
+The destination must not already exist: every run gets a fresh directory outside
+`results/`, which the runner refuses.
 
 - AdamW, `lr=5e-4`, `weight_decay=1e-4`, gradient clipping 5.0, `ReduceLROnPlateau`
 - Loss `BCEWithLogits(trend) + 5.0 × MSE(vol)`; λ = 5 was chosen on validation
@@ -199,11 +202,12 @@ sessions.
 ```bash
 python -m pytest -q                       # full suite
 python src/run_experiments.py --dry-run --only mlp
-python src/run_experiments.py --out-dir results/member3/scratch_<date> --epochs 50
+python src/run_experiments.py --out-dir scratch/member3_run_001 --epochs 50
 python src/inference.py --ckpt checkpoints/finsense_vol_gated_attn.pt --split test
 ```
 
-`run_experiments.py` requires a fresh `--out-dir`; archived destinations are
-rejected. `inference.py` validates the checkpoint's ordered feature contract,
-dimensions, scaler statistics, feature policy, decay setting and maturity policy
-before any dataset transformation or file write.
+`run_experiments.py` requires a fresh, non-existent `--out-dir`; destinations
+inside `results/` are rejected and a dry run creates nothing. `inference.py`
+validates the checkpoint's ordered feature contract, dimensions, scaler
+statistics, feature policy, decay setting and maturity policy before any dataset
+transformation or file write.

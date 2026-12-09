@@ -98,21 +98,68 @@ def is_archived_path(path: Path) -> bool:
     return False
 
 
+def is_alias(path: Path) -> bool:
+    """True for symbolic links, junctions and other reparse-point aliases.
+
+    Junctions are not reported by ``Path.is_symlink()``, yet they redirect every
+    write exactly like a symbolic link, so both must be treated as unsafe.
+    """
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    return bool(is_junction and is_junction())
+
+
 def validate_out_dir(out_dir: Path) -> Path:
-    """Reject archived or already-populated destinations for real runs."""
-    resolved = out_dir.resolve()
-    if is_archived_path(resolved):
+    """Validate a destination that must be created fresh, without creating it.
+
+    The policy is deliberately strict: every run gets a new directory.  Rejecting
+    any pre-existing destination removes the whole class of planted aliases —
+    a symlinked log, a hard-linked comparison CSV or a junctioned checkpoint
+    directory inside an otherwise accepted folder can no longer redirect writes
+    into archived evidence.
+
+    This function performs no filesystem mutation, so ``--dry-run`` stays inert.
+    """
+    requested = Path(out_dir).expanduser()
+
+    if is_alias(requested):
         raise SystemExit(
-            f"Refusing to write into archived results: {resolved}\n"
-            "Choose a new scratch directory, for example "
-            "results/member3/scratch_<date>."
+            f"Output destination must not be a symbolic link or junction: {requested}"
         )
-    if resolved.exists() and any(resolved.glob("*_metrics.json")):
+
+    destination = requested.resolve()
+
+    if is_archived_path(destination):
         raise SystemExit(
-            f"Output directory already contains experiment metrics: {resolved}\n"
-            "Use a fresh directory so existing runs are not overwritten."
+            f"Refusing to write into archived results: {destination}\n"
+            "Choose a new scratch directory outside results/, for example "
+            "scratch/member3_run_001."
         )
-    return resolved
+
+    if requested.exists() or destination.exists():
+        raise SystemExit(
+            f"Output destination must not already exist: {destination}\n"
+            "Use a fresh directory so nothing can be overwritten or redirected."
+        )
+
+    return destination
+
+
+def create_fresh_out_dir(destination: Path) -> Path:
+    """Create the validated destination exclusively and re-check it afterwards."""
+    try:
+        destination.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as exc:
+        raise SystemExit(
+            f"Output destination appeared while starting the run: {destination}"
+        ) from exc
+
+    if is_alias(destination) or is_archived_path(destination):
+        raise SystemExit(
+            f"Output destination became unsafe after creation: {destination}"
+        )
+    return destination
 
 
 def run_config(
@@ -140,7 +187,8 @@ def run_config(
     if dry_run:
         return 0
     log_path = out_dir / f"train_{tag}.log"
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+    # main() created this destination exclusively; creating paths here would
+    # reopen the alias-redirection risk this module is guarding against.
     with log_path.open("a", encoding="utf-8") as sink:
         sink.write(f"\n=== {tag} ===\n")
         sink.flush()
@@ -239,6 +287,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     ckpt_dir = None
     if args.out_dir is not None:
         out_dir = validate_out_dir(args.out_dir)
+        if not args.dry_run:
+            out_dir = create_fresh_out_dir(out_dir)
         ckpt_dir = out_dir / "checkpoints"
 
     selected = [c for c in CONFIGS if not args.only or c["tag"] in args.only]
