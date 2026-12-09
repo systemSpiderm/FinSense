@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -17,7 +18,9 @@ from dataset import build_datasets, load_panel, FEATURE_POLICIES, market_feature
 from evaluate import paired_block_ci, read_predictions, score
 from evaluation_baselines import baseline_predictions, fit_baselines, direction_provenance
 from evaluation_artifacts import (ensure_neural_run, sha256_file, write_json, receipt_path,
-                                  explanation_diagnostics)
+                                  explanation_diagnostics, initialize_or_validate_study,
+                                  summary_training_objective, diagnostic_frame)
+from evaluation_paths import validate_write_destination, validate_output_tree, safe_unlink
 from sentiment_extractor import read_market_keys, read_news, assign_eligible_sessions
 import inference
 import train
@@ -73,6 +76,7 @@ def audit_news(data_dir, panel):
 def write_run_manifest(out, table, feature_policy):
     """Publish the exact CSV/array/metric mapping for the completed study."""
     require_mutable_output(out.resolve())
+    validate_output_tree(out)
     neural_configs = {config['name']: config for config in CONFIGS}
     neural_names = set(neural_configs)
     runs = []
@@ -90,7 +94,16 @@ def write_run_manifest(out, table, feature_policy):
         if metadata is not None:
             if metadata['model'] != neural_configs[row.model]['model']:
                 raise ValueError(f'{tag}: model architecture conflicts with its manifest identity')
-            task = metadata.get('task', metadata.get('train_args', {}).get('task'))
+            config = neural_configs[row.model]
+            expected_task = train.parse_args(['--model', config['model'], *config['extra']]).task
+            task = summary_training_objective(metadata, expected_task)
+            proof = receipt_path(forecast)
+            if proof.exists():
+                receipt = json.loads(proof.read_text())
+                if (receipt.get('status') != 'complete'
+                        or receipt['identity'].get('training_objective') != task
+                        or receipt['identity']['training_metrics_sha256'] != sha256_file(metadata_path)):
+                    raise ValueError('Direction provenance does not match its checkpoint-bound receipt')
             provenance = direction_provenance(metadata['model'], task)
             maturity_policy = metadata['dataset'].get('maturity_policy', 'processed_v1')
         else:
@@ -132,18 +145,19 @@ def write_run_manifest(out, table, feature_policy):
                     demo_manifest=os.path.relpath(out/'demo_manifest.json', ROOT), runs=runs,
                     reference_runs=[r for r in runs if r['model']=='full' and r['seed']==42 and r['split']=='test'],
                     reported_r2=reported)
-    write_json(out/'run_manifest.json', manifest)
+    write_json(out/'run_manifest.json', manifest, study_root=out)
 
 
 def publish_outputs(out, table, feature_policy):
     """Regenerate manifests, version comparisons and the handover from saved results."""
     require_mutable_output(out.resolve())
+    validate_output_tree(out)
     manifest = json.loads((out/'demo_manifest.json').read_text())
     archived = ROOT/'results'/'member4'/'robustness'
     manifest['feature_policy'] = feature_policy
     manifest['volatility_only_direction_provenance'] = 'volatility_only_placeholder'
     manifest['run_manifest'] = os.path.relpath(out/'run_manifest.json', ROOT)
-    (out/'demo_manifest.json').write_text(json.dumps(manifest, indent=2))
+    write_json(out/'demo_manifest.json', manifest, study_root=out)
     write_run_manifest(out, table, feature_policy)
     # Compare each matched seed and period with the preserved historical protocol.
     if feature_policy == 'eligible_news_v2' and (archived/'all_metrics.csv').exists():
@@ -152,14 +166,14 @@ def publish_outputs(out, table, feature_policy):
         comparison = previous[keys+['rmse', 'r2', 'within_ticker_r2']].merge(
             table[keys+['rmse', 'r2', 'within_ticker_r2']], on=keys, suffixes=('_archived', '_corrected'), validate='1:1')
         comparison['delta_rmse'] = comparison.rmse_corrected-comparison.rmse_archived
-        comparison.to_csv(out/'methodology_comparison.csv', index=False)
+        comparison.to_csv(validate_write_destination(out/'methodology_comparison.csv', out), index=False)
     from summarize_robustness import summarize
     summarize(out)
 
 
 def require_mutable_output(out):
-    protected = ROOT/'results'/'member4'
-    if out == ROOT/'results' or out == protected or out.is_relative_to(protected):
+    protected = (ROOT/'results'/'member4').resolve()
+    if out == (ROOT/'results').resolve() or out.is_relative_to(protected) or protected.is_relative_to(out):
         raise ValueError('Published Member 4 archives are read-only; use --out-dir runs/member4/<new-run>')
 
 
@@ -176,12 +190,15 @@ def main(argv=None):
     torch.set_num_threads(1)
     out = args.out_dir.resolve()
     require_mutable_output(out)
+    validate_output_tree(out)
     out.mkdir(parents=True, exist_ok=True)
+    def checked(path, directory=False):
+        return validate_write_destination(path, out, directory=directory)
     checkpoint_root = out/'checkpoints'
     data_dir = ROOT/'data'/'processed'
     panel = load_panel(data_dir, feature_policy=args.feature_policy)
     market = pd.read_csv(data_dir/'market_features.csv', parse_dates=['date'])
-    protocol = dict(folds=FOLDS, configs=CONFIGS, seeds=args.seeds, epochs=args.epochs,
+    protocol = dict(protocol_version=1, folds=FOLDS, configs=CONFIGS, seeds=args.seeds, epochs=args.epochs,
                     lr=0.0005, patience=12, select_metric='rmse', lambda_vol=5.0,
                     block_length=10, bootstrap_repeats=2000, cost_bps=[0, 10, 25],
                     fixed_exposures=[0.25, 0.50, 0.75], retrospective=True,
@@ -192,19 +209,13 @@ def main(argv=None):
         protocol['feature_policy'] = args.feature_policy
         protocol['market_features_multimodal'] = market_feature_columns(args.feature_policy, True)
         protocol['market_features_strict'] = market_feature_columns(args.feature_policy, False)
-    protocol_path = out/'protocol.json'
-    if args.resume and protocol_path.exists():
-        if json.loads(protocol_path.read_text()) != protocol:
-            raise ValueError('Resume protocol differs from the saved run')
-    elif protocol_path.exists():
-        raise FileExistsError('Study directory already exists. Use --resume to verify and reuse its protocol.')
+    protocol = initialize_or_validate_study(out, protocol, args.resume)
     state_path = out/'study_status.json'
     for name in ['run_manifest.json', 'demo_manifest.json']:
-        (out/name).unlink(missing_ok=True)
-    write_json(state_path, dict(status='running'))
+        safe_unlink(out/name, out)
+    write_json(state_path, dict(status='running'), study_root=out)
     try:
-        protocol_path.write_text(json.dumps(protocol, indent=2))
-        (out/'news_audit.json').write_text(json.dumps(audit_news(data_dir, panel), indent=2))
+        write_json(out/'news_audit.json', audit_news(data_dir, panel), study_root=out)
         source = Path(__file__).resolve().parent
         producer_files = [source/name for name in ['run_robustness.py', 'evaluation_artifacts.py',
                           'dataset.py', 'inference.py', 'train.py']]
@@ -213,7 +224,7 @@ def main(argv=None):
         scores, ticker_rows, news_rows, backtests, curves, audits, intervals = [], [], [], [], [], [], []
         attention_rows = []
         for fold in FOLDS:
-            folder = out/fold['name']
+            folder = validate_write_destination(out/fold['name'], out, directory=True)
             folder.mkdir(exist_ok=True)
             boundaries = {key:fold[key] for key in ['train_end', 'val_end', 'test_end']}
             bundle = build_datasets(data_dir, feature_policy=args.feature_policy, **boundaries)
@@ -231,7 +242,7 @@ def main(argv=None):
             if max(s.realised for s in bundle.val.samples) >= min(s.date for s in bundle.test.samples):
                 raise ValueError('Validation/test boundary overlap')
             fitted = fit_baselines(split_panel['train'], split_panel['val'])
-            (folder/'baseline_selection.json').write_text(json.dumps(dict(alpha=fitted['ridge_alpha'], candidates=fitted['candidates']), indent=2))
+            write_json(folder/'baseline_selection.json', dict(alpha=fitted['ridge_alpha'], candidates=fitted['candidates']), study_root=out)
             frames = {}
             for config in CONFIGS:
                 for seed in args.seeds:
@@ -254,7 +265,7 @@ def main(argv=None):
                         expected_args=vars(train.parse_args(command)), expected_keys=expected_keys,
                         context=dict(protocol=protocol, fold=fold['name'], configuration=config,
                                      implementation_hashes=implementation_hashes),
-                        resume=args.resume, train_fn=train.main, inference_fn=inference.main,
+                        resume=args.resume, train_fn=train.main, inference_fn=inference.main, study_root=out,
                         checkpoint_payload_fn=lambda path: torch.load(path, map_location='cpu', weights_only=False))
                     for split in ['val', 'test']:
                         frame = predictions[split]
@@ -276,21 +287,21 @@ def main(argv=None):
                         if split == 'test':
                             enriched = frame.merge(panel[['date', 'ticker', 'sentiment_news_count', 'sentiment_neg_mean']], on=['date', 'ticker'], validate='1:1')
                             masks, thresholds = news_masks(enriched, split_panel['train'])
-                            (folder/'news_thresholds.json').write_text(json.dumps(thresholds, indent=2))
+                            write_json(folder/'news_thresholds.json', thresholds, study_root=out)
                             for group_name, mask in masks.items():
                                 group = enriched.loc[mask]
                                 if len(group):
                                     news_rows.append(dict(fold=fold['name'], model=config['name'], seed=seed,
                                                           group=group_name, samples=len(group), **score(group)))
                     path = folder/f'pred_{tag}_test_attention.npz'
-                diagnostics = explanation_diagnostics(path)
-                if diagnostics is not None:
-                    attention_rows.append(dict(fold=fold['name'], model=config['name'], seed=seed,
-                                               **diagnostics))
+                    diagnostics = explanation_diagnostics(path)
+                    if diagnostics is not None:
+                        attention_rows.append(dict(fold=fold['name'], model=config['name'], seed=seed,
+                                                   split='test', feature_policy=args.feature_policy, **diagnostics))
             for split in ['val', 'test']:
                 reference = frames['full', 42, split]
                 for name, frame in baseline_predictions(reference, panel, fitted).items():
-                    frame.to_csv(folder/f'pred_{name}_{split}.csv', index=False)
+                    frame.to_csv(checked(folder/f'pred_{name}_{split}.csv'), index=False)
                     frames[name, 0, split] = frame
                     scores.append(dict(fold=fold['name'], model=name, seed=0, split=split,
                                        direction_trained=False, direction_provenance=frame.attrs['direction_provenance'],
@@ -320,19 +331,19 @@ def main(argv=None):
                         if cost == 10 and seed in [0, 42]:
                             curves.append(curve.assign(fold=fold['name'], model=name, seed=seed, strategy=strategy))
             # Save progress per fold so interruption recovery retains completed summaries.
-            pd.DataFrame(scores).to_csv(out/'all_metrics.csv', index=False)
-            pd.DataFrame(ticker_rows).to_csv(out/'metrics_by_ticker.csv', index=False)
-            pd.DataFrame(news_rows).to_csv(out/'news_group_metrics.csv', index=False)
-            pd.DataFrame(backtests).to_csv(out/'backtest_summary.csv', index=False)
-            pd.DataFrame(audits).to_csv(out/'split_audit.csv', index=False)
-            pd.DataFrame(intervals).to_csv(out/'bootstrap_reference_seed.csv', index=False)
-            pd.DataFrame(attention_rows).to_csv(out/'attention_diagnostics.csv', index=False)
-            pd.concat(curves, ignore_index=True).to_csv(out/'equity_curves.csv', index=False)
+            pd.DataFrame(scores).to_csv(checked(out/'all_metrics.csv'), index=False)
+            pd.DataFrame(ticker_rows).to_csv(checked(out/'metrics_by_ticker.csv'), index=False)
+            pd.DataFrame(news_rows).to_csv(checked(out/'news_group_metrics.csv'), index=False)
+            pd.DataFrame(backtests).to_csv(checked(out/'backtest_summary.csv'), index=False)
+            pd.DataFrame(audits).to_csv(checked(out/'split_audit.csv'), index=False)
+            pd.DataFrame(intervals).to_csv(checked(out/'bootstrap_reference_seed.csv'), index=False)
+            diagnostic_frame(attention_rows).to_csv(checked(out/'attention_diagnostics.csv'), index=False)
+            pd.concat(curves, ignore_index=True).to_csv(checked(out/'equity_curves.csv'), index=False)
         table = pd.DataFrame(scores)
         metrics = ['rmse', 'mae', 'r2', 'within_ticker_r2', 'within_ticker_corr', 'roc_auc']
         summary = table.groupby(['fold', 'model', 'split'])[metrics].agg(['mean', 'std']).reset_index()
         summary.columns = ['_'.join(filter(None, column)) for column in summary.columns]
-        summary.to_csv(out/'seed_summary.csv', index=False)
+        summary.to_csv(checked(out/'seed_summary.csv'), index=False)
         test = table.query("split == 'test'")
         paired = []
         for fold in FOLDS:
@@ -346,25 +357,29 @@ def main(argv=None):
                 paired.append(dict(fold=fold['name'], candidate=config['name'], reference='full',
                                    seeds=len(difference), mean_delta_rmse=float(difference.mean()),
                                    std_delta_rmse=float(difference.std()), seeds_with_lower_rmse=int((difference < 0).sum())))
-        pd.DataFrame(paired).to_csv(out/'paired_seed_differences.csv', index=False)
+        pd.DataFrame(paired).to_csv(checked(out/'paired_seed_differences.csv'), index=False)
         latest = out/'test_2023'
+        reference_arrays = latest/'pred_full_seed42_test_attention.npz'
+        with np.load(reference_arrays) if reference_arrays.exists() else nullcontext(None) as arrays:
+            array_keys = arrays.files if arrays is not None else []
         manifest = dict(reference_model='full_seed42',
                         rationale='Fixed-seed full architecture for explaining gates and attention; performance comparisons include all seeds and baselines.',
                         forecasts=os.path.relpath(latest/'pred_full_seed42_test.csv', ROOT),
-                        attention=os.path.relpath(latest/'pred_full_seed42_test_attention.npz', ROOT),
+                        attention=os.path.relpath(reference_arrays, ROOT) if 'attention' in array_keys else None,
+                        gate=os.path.relpath(reference_arrays, ROOT) if 'gate' in array_keys else None,
                         volatility_only_forecasts=os.path.relpath(latest/'pred_volatility_only_seed42_test.csv', ROOT),
                         volatility_only_direction_source='training prior; direction head is untrained',
                         backtest_summary=os.path.relpath(out/'backtest_summary.csv', ROOT),
                         equity_curves=os.path.relpath(out/'equity_curves.csv', ROOT),
                         metrics=os.path.relpath(out/'seed_summary.csv', ROOT))
-        (out/'demo_manifest.json').write_text(json.dumps(manifest, indent=2))
+        write_json(out/'demo_manifest.json', manifest, study_root=out)
         publish_outputs(out, table, args.feature_policy)
         print(f'Completed robustness study in {out}', flush=True)
-        write_json(state_path, dict(status='complete'))
+        write_json(state_path, dict(status='complete'), study_root=out)
     except BaseException:
         for name in ['run_manifest.json', 'demo_manifest.json']:
-            (out/name).unlink(missing_ok=True)
-        write_json(state_path, dict(status='failed'))
+            safe_unlink(out/name, out)
+        write_json(state_path, dict(status='failed'), study_root=out)
         raise
 
 

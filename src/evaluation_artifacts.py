@@ -12,6 +12,48 @@ import numpy as np
 import pandas as pd
 
 from evaluate import validate_predictions
+from evaluation_paths import (validate_write_destination, validate_output_tree, safe_replace, safe_unlink)
+
+DIAGNOSTIC_COLUMNS = ['fold', 'model', 'seed', 'split', 'feature_policy',
+                      'normalized_attention_entropy', 'gate_mean', 'has_attention', 'has_gate']
+
+
+def diagnostic_frame(records):
+    frame = pd.DataFrame.from_records(records, columns=DIAGNOSTIC_COLUMNS)
+    keys = ['fold', 'model', 'seed', 'split']
+    if frame.duplicated(keys).any():
+        raise ValueError('Duplicate diagnostic run identities')
+    return frame.sort_values(keys).reset_index(drop=True)
+
+
+def read_diagnostic_summary(path):
+    """Accept expected absence, including old blank summaries only without sidecars."""
+    if not path.exists() or not path.read_bytes().strip():
+        if any(path.parent.rglob('*_attention.npz')):
+            raise ValueError('Diagnostic summary is absent despite existing sidecars')
+        return diagnostic_frame([])
+    frame = pd.read_csv(path)
+    required = {'fold', 'model', 'seed', 'normalized_attention_entropy', 'gate_mean'}
+    if not required <= set(frame):
+        raise ValueError('Malformed diagnostic summary columns')
+    keys = ['fold', 'model', 'seed'] + (['split'] if 'split' in frame else [])
+    if frame[keys].isna().any().any() or frame.duplicated(keys).any():
+        raise ValueError('Malformed diagnostic run identities')
+    seeds = pd.to_numeric(frame['seed'], errors='raise')
+    if not np.isfinite(seeds).all() or (seeds < 0).any() or (seeds != np.floor(seeds)).any():
+        raise ValueError('Malformed diagnostic seed identities')
+    for column in ['normalized_attention_entropy', 'gate_mean']:
+        frame[column] = pd.to_numeric(frame[column], errors='raise')
+        values = frame[column].dropna()
+        # Float32 entropy can exceed one by a few ulps for uniform weights.
+        if not np.isfinite(values).all() or not values.between(-1e-6, 1 + 1e-6).all():
+            raise ValueError(f'Malformed diagnostic values: {column}')
+    for flag, metric in [('has_attention', 'normalized_attention_entropy'), ('has_gate', 'gate_mean')]:
+        if flag in frame:
+            if (not frame[flag].isin([True, False]).all()
+                    or (frame[flag] != frame[metric].notna()).any()):
+                raise ValueError('Malformed diagnostic availability metadata')
+    return frame
 
 
 def sha256_file(path):
@@ -22,9 +64,11 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def write_json(path, value):
+def write_json(path, value, *, study_root=None):
     """Replace a JSON marker atomically on the destination filesystem."""
-    path = Path(path)
+    study_root = Path(study_root) if study_root is not None else Path(path).parent
+    path = validate_write_destination(path, study_root)
+    validate_write_destination(path.parent, study_root, directory=True)
     with NamedTemporaryFile(mode='w', dir=path.parent, delete=False, encoding='utf-8') as handle:
         temporary = Path(handle.name)
         try:
@@ -34,7 +78,7 @@ def write_json(path, value):
             temporary.unlink(missing_ok=True)
             raise
     try:
-        os.replace(temporary, path)
+        safe_replace(temporary, path, study_root)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -45,6 +89,33 @@ def sidecar_path(forecast):
 
 def receipt_path(forecast):
     return forecast.with_name(forecast.stem + '_provenance.json')
+
+
+def initialize_or_validate_study(study_root, expected_protocol, resume):
+    """Never establish a new training/data identity over an ambiguous existing study."""
+    path = validate_write_destination(Path(study_root)/'protocol.json', study_root)
+    validate_output_tree(study_root)
+    if path.exists():
+        if not resume:
+            raise FileExistsError('Study directory already exists. Use --resume to verify its protocol.')
+        try:
+            stored = json.loads(path.read_text())
+        except (OSError, ValueError) as error:
+            raise ValueError('Study protocol is invalid or unreadable') from error
+        if not isinstance(stored, dict):
+            raise ValueError('Study protocol must be a JSON object')
+        version = stored.get('protocol_version', 1)
+        if type(version) is not int or version != 1:
+            raise ValueError('Unsupported study protocol version')
+        # Legacy unversioned protocols are accepted only on exact remaining-field equality.
+        normalized = dict(stored, protocol_version=version)
+        if normalized != expected_protocol:
+            raise ValueError('Study protocol does not match current inputs or configuration')
+        return stored
+    if any(path.is_file() for path in Path(study_root).rglob('*')):
+        raise ValueError('Existing study artifacts have no verified protocol; use a fresh study directory')
+    write_json(path, expected_protocol, study_root=study_root)
+    return expected_protocol
 
 
 def validate_artifacts(forecast, expected_keys, seq_len):
@@ -89,6 +160,20 @@ def explanation_diagnostics(path):
     if not path.exists():
         return None
     with np.load(path) as arrays:
+        available = {'attention', 'gate'} & set(arrays.files)
+        if not available:
+            raise ValueError('Diagnostic sidecar contains no attention or gate')
+        for name in available:
+            values = arrays[name]
+            if (values.ndim not in ((2,) if name == 'attention' else (2, 3))
+                    or values.shape[0] == 0 or values.shape[1] < 2):
+                raise ValueError(f'Malformed diagnostic shape: {name}')
+            if not np.isfinite(values).all() or (values < 0).any() or (values > 1).any():
+                raise ValueError(f'Malformed diagnostic values: {name}')
+        if 'attention' in available and not np.allclose(arrays['attention'].sum(axis=1), 1, atol=1e-6):
+            raise ValueError('Diagnostic attention is not normalized')
+        if available == {'attention', 'gate'} and arrays['attention'].shape[:2] != arrays['gate'].shape[:2]:
+            raise ValueError('Malformed diagnostic array alignment')
         entropy = float('nan')
         if 'attention' in arrays.files:
             weights = arrays['attention']
@@ -128,17 +213,52 @@ def _metadata(path, expected_args):
     return metadata
 
 
-def _validate_checkpoint_metadata(payload, metadata):
+def _consistent_objective(sources):
+    available = {name: value for name, value in sources.items() if value is not None}
+    if not available or any(not isinstance(value, str) or value not in {'joint', 'volatility'}
+                            for value in available.values()):
+        raise ValueError(f'Missing or unsupported training objective: {available}')
+    if len(set(available.values())) != 1:
+        raise ValueError(f'Contradictory training objectives: {available}')
+    return next(iter(available.values()))
+
+
+def summary_training_objective(metadata, expected_task):
+    """Check reported fields against the expected producer; never trust metrics.task alone."""
+    task = metadata.get('train_args', {}).get('task')
+    if task is None:
+        raise ValueError('Training objective is missing from saved training arguments')
+    return _consistent_objective(dict(expected_configuration=expected_task,
+        metrics_train_args=task, metrics=metadata.get('task'),
+        metrics_dataset=metadata.get('dataset', {}).get('task')))
+
+
+def _validate_checkpoint_metadata(payload, metadata, expected_task=None):
     """Bind the reported run configuration to the serialized producer's metadata."""
+    task = payload.get('train_args', {}).get('task')
+    if task is None:
+        raise ValueError('Checkpoint training objective is missing; legacy inference remains a separate interface')
+    verified = _consistent_objective(dict(checkpoint_train_args=task,
+        checkpoint_meta=payload.get('meta', {}).get('task'),
+        declared=summary_training_objective(metadata, expected_task)))
     for saved_key, reported_key in [('model_name', 'model'), ('config', 'config'),
                                     ('meta', 'dataset'), ('train_args', 'train_args')]:
         if payload[saved_key] != metadata[reported_key]:
             raise ValueError(f'Checkpoint and training metadata disagree on {reported_key}')
+    return verified
 
 
 def ensure_neural_run(*, folder, checkpoint, tag, command, expected_args,
-                      expected_keys, context, resume, train_fn, inference_fn, checkpoint_payload_fn):
+                      expected_keys, context, resume, train_fn, inference_fn, checkpoint_payload_fn, study_root=None):
     """Stage generation, bind both splits to weights/configuration, and mark failures."""
+    study_root = Path(study_root) if study_root is not None else Path(os.path.commonpath([folder, checkpoint]))
+    if study_root.resolve() == Path(study_root.resolve().anchor):
+        raise ValueError('An explicit bounded study directory is required')
+    validate_output_tree(study_root)
+    def checked(path, directory=False):
+        return validate_write_destination(path, study_root, directory=directory)
+    folder = checked(folder, directory=True)
+    checkpoint = checked(checkpoint)
     folder.mkdir(parents=True, exist_ok=True)
     metadata_path = folder/f'{tag}_metrics.json'
     state_path = folder/f'{tag}_run_status.json'
@@ -150,41 +270,45 @@ def ensure_neural_run(*, folder, checkpoint, tag, command, expected_args,
     retrain = (not resume or not checkpoint.exists() or not metadata_path.exists()
                or (previous.get('status') != 'complete' and previous.get('phase') == 'training'))
     state = dict(status='running', phase='preflight', tag=tag)
-    write_json(state_path, state)
+    write_json(state_path, state, study_root=study_root)
     try:
         if retrain:
             # Invalidate both splits before training can mutate any published artifact.
             for forecast in forecasts.values():
-                receipt_path(forecast).unlink(missing_ok=True)
+                safe_unlink(receipt_path(forecast), study_root)
             state['phase'] = 'training'
-            write_json(state_path, state)
+            write_json(state_path, state, study_root=study_root)
             with TemporaryDirectory(prefix=f'.{tag}-training-', dir=folder) as temporary:
                 staging = Path(temporary)
-                staged_checkpoints = staging/'checkpoints'
-                with (folder/f'train_{tag}.log').open('w') as log, redirect_stdout(log):
+                staged_checkpoints = checked(staging/'checkpoints', directory=True)
+                with checked(folder/f'train_{tag}.log').open('w') as log, redirect_stdout(log):
                     train_fn([*command, '--out-dir', str(staging), '--ckpt-dir', str(staged_checkpoints)])
-                staged_checkpoint = staged_checkpoints/f'{tag}.pt'
+                validate_output_tree(staging)
+                staged_checkpoint = checked(staged_checkpoints/f'{tag}.pt')
                 if not staged_checkpoint.is_file():
                     raise ValueError('Training returned without a checkpoint')
                 staged_metadata = _metadata(staging/f'{tag}_metrics.json', expected_args)
-                _validate_checkpoint_metadata(checkpoint_payload_fn(staged_checkpoint), staged_metadata)
-                checkpoint.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(staged_checkpoint, checkpoint)
-                os.replace(staging/f'{tag}_metrics.json', metadata_path)
+                _validate_checkpoint_metadata(checkpoint_payload_fn(staged_checkpoint), staged_metadata,
+                                              expected_args.get('task'))
+                checked(checkpoint.parent, directory=True).mkdir(parents=True, exist_ok=True)
+                safe_replace(staged_checkpoint, checkpoint, study_root)
+                safe_replace(staging/f'{tag}_metrics.json', metadata_path, study_root)
                 history = staging/f'{tag}_history.csv'
                 if history.exists():
-                    os.replace(history, folder/history.name)
+                    safe_replace(history, folder/history.name, study_root)
                 else:
-                    (folder/f'{tag}_history.csv').unlink(missing_ok=True)
+                    safe_unlink(folder/f'{tag}_history.csv', study_root)
         metadata = _metadata(metadata_path, expected_args)
-        _validate_checkpoint_metadata(checkpoint_payload_fn(checkpoint), metadata)
+        task = _validate_checkpoint_metadata(checkpoint_payload_fn(checkpoint), metadata,
+                                             expected_args.get('task'))
         identity = dict(context=context, checkpoint_sha256=sha256_file(checkpoint),
                         training_metrics_sha256=sha256_file(metadata_path),
                         config=metadata['config'], seed=metadata['train_args']['seed'],
+                        training_objective=task,
                         feature_policy=metadata['dataset'].get('feature_policy', 'legacy_v1'),
                         maturity_policy=metadata['dataset'].get('maturity_policy', 'processed_v1'))
         state.update(phase='inference', checkpoint_sha256=identity['checkpoint_sha256'])
-        write_json(state_path, state)
+        write_json(state_path, state, study_root=study_root)
         frames = {}
         for split, forecast in forecasts.items():
             split_identity = dict(identity, split=split)
@@ -192,33 +316,34 @@ def ensure_neural_run(*, folder, checkpoint, tag, command, expected_args,
             reusable = (resume and not retrain and artifacts_compatible(
                 forecast, split_identity, expected_keys[split], seq_len))
             if not reusable:
-                receipt_path(forecast).unlink(missing_ok=True)
+                safe_unlink(receipt_path(forecast), study_root)
                 with TemporaryDirectory(prefix=f'.{tag}-{split}-', dir=folder) as temporary:
-                    staged_forecast = Path(temporary)/forecast.name
-                    with (folder/f'inference_{tag}_{split}.log').open('w') as log, redirect_stdout(log):
+                    staged_forecast = checked(Path(temporary)/forecast.name)
+                    with checked(folder/f'inference_{tag}_{split}.log').open('w') as log, redirect_stdout(log):
                         inference_fn(['--ckpt', str(checkpoint), '--split', split,
                                       '--out', str(staged_forecast)])
+                    validate_output_tree(Path(temporary))
                     validate_artifacts(staged_forecast, expected_keys[split], seq_len)
                     # Detect a concurrent checkpoint/metadata replacement before publication.
                     if (sha256_file(checkpoint) != identity['checkpoint_sha256']
                             or sha256_file(metadata_path) != identity['training_metrics_sha256']):
                         raise ValueError('Training artifacts changed during inference')
-                    os.replace(staged_forecast, forecast)
+                    safe_replace(staged_forecast, forecast, study_root)
                     staged_arrays = sidecar_path(staged_forecast)
                     if staged_arrays.exists():
-                        os.replace(staged_arrays, sidecar_path(forecast))
+                        safe_replace(staged_arrays, sidecar_path(forecast), study_root)
                     else:
-                        sidecar_path(forecast).unlink(missing_ok=True)
+                        safe_unlink(sidecar_path(forecast), study_root)
                     write_json(receipt_path(forecast), dict(format_version=1, status='complete',
-                               identity=split_identity, artifacts=artifact_hashes(forecast)))
+                               identity=split_identity, artifacts=artifact_hashes(forecast)), study_root=study_root)
             frames[split] = validate_artifacts(forecast, expected_keys[split], seq_len)
         if (sha256_file(checkpoint) != identity['checkpoint_sha256']
                 or sha256_file(metadata_path) != identity['training_metrics_sha256']):
             raise ValueError('Training artifacts changed before run completion')
         state.update(status='complete', phase='complete')
-        write_json(state_path, state)
-        return metadata, frames
+        write_json(state_path, state, study_root=study_root)
+        return dict(metadata, task=task), frames
     except BaseException:
         state['status'] = 'failed'
-        write_json(state_path, state)
+        write_json(state_path, state, study_root=study_root)
         raise

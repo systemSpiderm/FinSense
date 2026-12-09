@@ -16,7 +16,7 @@ def run(tmp_path):
         tag = 'full_seed42'
         folder = tmp_path/'fold'
         checkpoint = tmp_path/'checkpoints'/'full_seed42.pt'
-        expected = dict(model='finsense_vol', seed=42, feature_policy='eligible_news_v2')
+        expected = dict(model='finsense_vol', seed=42, feature_policy='eligible_news_v2', task='joint')
         keys = {split: pd.DataFrame(dict(date=pd.to_datetime([day, day]), ticker=['A', 'B']))
                 for split, day in [('val', '2020-01-02'), ('test', '2021-01-04')]}
         calls = []
@@ -252,10 +252,13 @@ def test_failed_study_removes_success_manifests(monkeypatch, tmp_path):
     monkeypatch.setattr(runner, 'audit_news', fail)
     out = tmp_path/'runs/study'
     out.mkdir(parents=True)
+    # A failed initialization establishes a valid protocol before a later continuation.
+    with pytest.raises(RuntimeError, match='audit failure'):
+        runner.main(['--out-dir', str(out)])
     for name in ['run_manifest.json', 'demo_manifest.json']:
         (out/name).write_text('{}')
     with pytest.raises(RuntimeError, match='audit failure'):
-        runner.main(['--out-dir', str(out)])
+        runner.main(['--out-dir', str(out), '--resume'])
     assert json.loads((out/'study_status.json').read_text()) == dict(status='failed')
     assert not (out/'run_manifest.json').exists()
     assert not (out/'demo_manifest.json').exists()

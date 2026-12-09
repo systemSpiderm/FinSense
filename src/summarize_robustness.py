@@ -4,13 +4,15 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import json
-import shutil
 
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
+from evaluation_paths import validate_write_destination, validate_output_tree
+from evaluation_artifacts import read_diagnostic_summary
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_LABELS = dict(mlp='MLP', full='Full joint model', no_attention='Attention removed',
@@ -26,6 +28,11 @@ def point(row, metric):
 
 
 def summarize(out):
+    from run_robustness import require_mutable_output
+    require_mutable_output(out.resolve())
+    validate_output_tree(out)
+    def checked(path):
+        return validate_write_destination(path, out)
     protocol = json.loads((out/'protocol.json').read_text())
     corrected = protocol.get('feature_policy', 'legacy_v1') == 'eligible_news_v2'
     result_path = out.relative_to(ROOT).as_posix() if out.is_relative_to(ROOT) else out.as_posix()
@@ -70,7 +77,7 @@ def summarize(out):
     colour_axis = fig.add_axes([0.92, 0.15, 0.02, 0.68])
     fig.colorbar(heatmap, cax=colour_axis, label='R² colour clipped to ±0.5')
     fig.subplots_adjust(left=0.22, right=0.89, top=0.87, bottom=0.09, wspace=0.18)
-    fig.savefig(out/'robustness_metrics.png', dpi=160)
+    fig.savefig(checked(out/'robustness_metrics.png'), dpi=160)
     plt.close(fig)
     backtest = pd.read_csv(out/'backtest_summary.csv')
     strategies = ['forecast_vol_target', 'historical_vol_target', 'fixed_exposure_50', 'equal_weight_daily']
@@ -91,7 +98,7 @@ def summarize(out):
     axes[0].legend(fontsize=8)
     fig.suptitle('Full joint model, reference seed 42 | One-session execution lag | 10 bps costs\n*2023 data through October')
     fig.tight_layout()
-    fig.savefig(out/'robustness_backtests.png', dpi=160)
+    fig.savefig(checked(out/'robustness_backtests.png'), dpi=160)
     plt.close(fig)
     protocol = json.loads((out/'protocol.json').read_text())
     audit = json.loads((out/'news_audit.json').read_text())
@@ -116,7 +123,7 @@ def summarize(out):
     news = pd.read_csv(out/'news_group_metrics.csv')
     news_summary = news.groupby(['fold', 'model', 'group']).agg(samples=('samples', 'first'),
                     rmse_mean=('rmse', 'mean'), rmse_std=('rmse', 'std')).reset_index()
-    news_summary.to_csv(out/'news_group_summary.csv', index=False)
+    news_summary.to_csv(checked(out/'news_group_summary.csv'), index=False)
     news_table = ['| Period | News group | Samples | Full RMSE | Market-only RMSE | No-decay RMSE |',
                   '| --- | --- | --- | --- | --- | --- |']
     for fold in folds:
@@ -126,11 +133,16 @@ def summarize(out):
                 row = news_summary.loc[news_summary.fold.eq(fold) & news_summary.group.eq(group) & news_summary.model.eq(model)].iloc[0]
                 cells.append(f'{row.rmse_mean:.4f} ± {row.rmse_std:.4f}')
             news_table.append(f"| {fold.replace('test_', '')} | {group.replace('_', ' ')} | {row.samples} | "+' | '.join(cells)+' |')
-    attention = pd.read_csv(out/'attention_diagnostics.csv')
+    attention = read_diagnostic_summary(out/'attention_diagnostics.csv')
     attention_table = ['| Period | Full model attention entropy | Mean market gate |', '| --- | --- | --- |']
+    def optional_mean(values):
+        mean = values.mean()
+        return f'{mean:.3f}' if pd.notna(mean) else 'N/A'
     for fold in folds:
         group = attention.loc[attention.fold.eq(fold) & attention.model.eq('full')]
-        attention_table.append(f"| {fold.replace('test_', '')} | {group.normalized_attention_entropy.mean():.3f} | {group.gate_mean.mean():.3f} |")
+        attention_table.append(f"| {fold.replace('test_', '')} | {optional_mean(group.normalized_attention_entropy)} | {optional_mean(group.gate_mean)} |")
+    availability_text = ('No optional attention or gate artifacts were available for this study.'
+                         if attention.empty else 'Diagnostic averages use available artifacts; missing arrays are reported as N/A.')
     interpretation = []
     full_rows = test.loc[test.model.eq('full')].set_index('fold')
     for name in ['mlp', 'market_only', 'train_ticker_mean', 'ridge_vol_history']:
@@ -235,7 +247,7 @@ The following group comparisons show mean ± SD of RMSE across the {seed_count} 
 
 `attention_diagnostics.csv` reports mean normalized entropy for each available attention array. An entropy close to one corresponds to diffuse weights. Attention weights and gates describe the fitted computation and require this quantitative context when used in case studies.
 
-The following attention and gate values are averaged across the {seed_count} training seeds.
+The following attention and gate values are averaged across available training seeds. {availability_text}
 
 {chr(10).join(attention_table)}
 
@@ -248,7 +260,7 @@ Use `{result_path}/run_manifest.json` to match forecast CSVs, attention arrays a
 | Resource | Path relative to the repository root |
 | --- | --- |
 | Reference forecast CSV | `{manifest['forecasts']}` |
-| Matching attention and gate arrays | `{manifest['attention']}` |
+| Matching attention and gate arrays | `{manifest['attention'] or manifest.get('gate') or 'Unavailable'}` |
 | Volatility-only forecast CSV | `{manifest['volatility_only_forecasts']}` |
 | All fold and seed metrics | `{result_path}/all_metrics.csv` |
 | Mean and SD summaries | `{manifest['metrics']}` |
@@ -290,15 +302,13 @@ python src/summarize_robustness.py
 
 The summary command regenerates the figures and this handover from saved result tables. Input CSV hashes, run parameters, split audits and environment versions are recorded with the results.
 '''
-    (out/'phase5_handover.md').write_text(report, encoding='utf-8')
-    if out.resolve() == (ROOT/'results'/'member4'/'review_v2'/'robustness').resolve():
-        shutil.copyfile(out/'phase5_handover.md', ROOT/'docs'/'phase5_handover.md')
+    checked(out/'phase5_handover.md').write_text(report, encoding='utf-8')
     print(f'Generated figures and English handover in {out}')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--out-dir', type=Path, default=ROOT/'results'/'member4'/'review_v2'/'robustness')
+    parser.add_argument('--out-dir', type=Path, default=ROOT/'runs'/'member4'/'robustness')
     summarize(parser.parse_args().out_dir)
 
 
