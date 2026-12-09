@@ -305,7 +305,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--raw-calendar",
         default=None,
-        help="Raw OHLCV CSV for raw_calendar_v2 checkpoints; defaults to data/raw/market_ohlcv_raw.csv",
+        help=(
+            "Raw OHLCV CSV for raw_calendar_v2 checkpoints; defaults to the "
+            "bundled data/raw/market_ohlcv_raw.csv. Replacement data require "
+            "--reference-calendar."
+        ),
     )
     parser.add_argument(
         "--reference-calendar",

@@ -119,7 +119,29 @@ FORWARD_HORIZON = 5
 #:                     evaluated sample keys and must not alter archived runs.
 MATURITY_POLICIES: Tuple[str, str] = ("processed_v1", "raw_calendar_v2")
 
+#: SHA-256 of the bundled raw OHLCV file with LF line endings, i.e. the exact
+#: content committed by Member 1.  Trust is bound to the file *content*, not to
+#: its path or name, so a modified copy cannot inherit it.  If the bundled
+#: dataset is ever legitimately regenerated, this constant must be updated in
+#: the same commit so the change is explicit and reviewable.
+BUNDLED_RAW_CALENDAR_SHA256 = (
+    "68542c6b899deb4937775bdc76b342fe2155502b87b801fa344a153198df43a1"
+)
+
 SPLIT_NAMES: Tuple[str, str, str] = ("train", "val", "test")
+
+
+def normalized_file_digest(path: str | Path) -> str:
+    """SHA-256 of a text file with CRLF normalised, so checkouts agree."""
+    import hashlib
+
+    payload = Path(path).read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def is_bundled_raw_calendar(path: str | Path) -> bool:
+    """True when the file is the verified bundled dataset, by content."""
+    return normalized_file_digest(path) == BUNDLED_RAW_CALENDAR_SHA256
 
 
 def add_derived_features(
@@ -301,10 +323,10 @@ def expected_trading_sessions(
 ) -> pd.DatetimeIndex:
     """Return the expected session sequence used to measure maturity.
 
-    Without an explicit reference the union of every ticker's observations is
-    the best available calendar.  That detects a session dropped for one ticker,
-    but not a session dropped for every ticker, because nothing in the bundle
-    records it.  Supplying a validated reference calendar closes that gap.
+    The caller decides whether the sequence is trustworthy.  ``raw_label_maturities``
+    only falls back to the union of observed ticker dates when the file is the
+    content-verified bundled dataset; replacement data must supply an
+    independently established reference calendar.
     """
     observed = pd.DatetimeIndex(pd.to_datetime(raw["date"]).unique()).sort_values()
     if reference_calendar is None:
@@ -347,6 +369,12 @@ def raw_label_maturities(
     checked against the expected calendar inside its own coverage, so a valid
     history that simply ends earlier is not treated as a gap.
 
+    Trust boundary: the bundled dataset is recognised by a content digest, so
+    its own session union is acceptable evidence.  Any other file is replacement
+    data and must be accompanied by an independently established reference
+    calendar covering every observed session; a replacement file's own dates are
+    never accepted as proof of completeness.
+
     The result is indexed by ``(ticker, date)`` and holds ``NaT`` where the
     forward window is incomplete.  Future prices are used **only** to decide
     completeness; they never enter predictor tensors or scalers.
@@ -369,6 +397,16 @@ def raw_label_maturities(
         raise ValueError("Raw trading calendar contains missing keys")
     if raw.duplicated(keys).any():
         raise ValueError("Raw trading calendar contains duplicate (ticker, date) keys")
+
+    # Trust boundary: the bundled dataset is verified by content, so its own
+    # session union is acceptable evidence.  Anything else is replacement data,
+    # and the union of its dates can never prove that a session is not missing.
+    if reference_calendar is None and not is_bundled_raw_calendar(path):
+        raise ValueError(
+            "Replacement OHLCV data require a trusted reference calendar. Pass a "
+            "validated CSV with a 'date' column: the union of the replacement "
+            "file's own dates cannot prove calendar completeness."
+        )
 
     raw = raw.sort_values(keys).reset_index(drop=True)
 
@@ -760,11 +798,15 @@ def build_datasets(
 
     label_maturities: Optional[pd.Series] = None
     reference_digest: Optional[str] = None
+    raw_identity: Optional[str] = None
     if maturity_policy == "raw_calendar_v2":
         raw_path = (
             Path(raw_calendar_path)
             if raw_calendar_path
             else Path(csv_dir).parent / "raw" / "market_ohlcv_raw.csv"
+        )
+        raw_identity = (
+            "bundled" if is_bundled_raw_calendar(raw_path) else "replacement"
         )
         reference = (
             read_reference_calendar(reference_calendar_path)
@@ -820,6 +862,7 @@ def build_datasets(
         "feature_policy": feature_policy,
         "maturity_policy": maturity_policy,
         "reference_calendar_digest": reference_digest,
+        "raw_calendar_identity": raw_identity,
         "news_count_source": ("news_count" if feature_policy == "legacy_v1" else "sentiment_news_count" if use_sentiment else None),
         "sentiment_features": SENTIMENT_FEATURES if use_sentiment else [],
         "forward_horizon": FORWARD_HORIZON,

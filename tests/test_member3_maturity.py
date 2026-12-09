@@ -23,6 +23,7 @@ from dataset import (
     build_sample_index,
     calendar_digest,
     expected_trading_sessions,
+    is_bundled_raw_calendar,
     load_panel,
     raw_label_maturities,
     read_reference_calendar,
@@ -54,6 +55,26 @@ def business_days(start: str, periods: int) -> list[str]:
     return [d.strftime("%Y-%m-%d") for d in pd.bdate_range(start, periods=periods)]
 
 
+def reference_for(path: Path, tmp_path: Path, name: str = "calendar") -> pd.DatetimeIndex:
+    """Test scaffolding: an explicit calendar covering the file's own sessions.
+
+    Synthetic fixtures are replacement data by definition, so the maturity
+    helpers now require an explicit calendar even for unit-level permutations.
+    """
+    frame = pd.read_csv(path, parse_dates=["date"])
+    sessions = pd.Series(sorted(pd.unique(frame["date"]))).dt.strftime("%Y-%m-%d")
+    out = tmp_path / f"{name}.csv"
+    pd.DataFrame({"date": sessions}).to_csv(out, index=False)
+    return read_reference_calendar(out)
+
+
+def pinned_maturities(path: Path, tmp_path: Path, horizon: int = 5) -> pd.Series:
+    """Compute maturities for a synthetic fixture under an explicit calendar."""
+    return raw_label_maturities(
+        path, horizon=horizon, reference_calendar=reference_for(path, tmp_path)
+    )
+
+
 @pytest.fixture(scope="module")
 def real_maturities() -> pd.Series:
     return raw_label_maturities(RAW_PATH, horizon=FORWARD_HORIZON)
@@ -81,9 +102,12 @@ def test_maturity_uses_each_tickers_own_calendar(tmp_path):
     days = business_days("2024-01-01", 8)
     rows = [("A", d, 100 + i) for i, d in enumerate(days)]
     rows += [("B", d, 200 + i) for i, d in enumerate(days) if d != days[5]]
+    path = write_raw(tmp_path, rows)
 
     with pytest.raises(ValueError, match="missing for B"):
-        raw_label_maturities(write_raw(tmp_path, rows), horizon=5)
+        raw_label_maturities(
+            path, horizon=5, reference_calendar=reference_for(path, tmp_path)
+        )
 
 
 def test_shorter_ticker_coverage_is_not_a_missing_session(tmp_path):
@@ -92,7 +116,7 @@ def test_shorter_ticker_coverage_is_not_a_missing_session(tmp_path):
     rows = [("A", d, 100 + i) for i, d in enumerate(days)]
     rows += [("B", d, 200 + i) for i, d in enumerate(days) if i >= 3]
 
-    series = raw_label_maturities(write_raw(tmp_path, rows), horizon=5)
+    series = pinned_maturities(write_raw(tmp_path, rows), tmp_path)
 
     assert series.loc[("A", pd.Timestamp(days[0]))] == pd.Timestamp(days[5])
     assert series.loc[("B", pd.Timestamp(days[3]))] == pd.Timestamp(days[8])
@@ -114,8 +138,8 @@ def test_invalid_close_invalidates_only_affected_windows(tmp_path):
     days = business_days("2024-01-01", 20)
     closes = [100.0 + i for i in range(20)]
     closes[3] = -1.0  # log returns at index 3 and 4 become invalid
-    series = raw_label_maturities(
-        write_raw(tmp_path, [("A", d, c) for d, c in zip(days, closes)]), horizon=5
+    series = pinned_maturities(
+        write_raw(tmp_path, [("A", d, c) for d, c in zip(days, closes)]), tmp_path
     )
 
     # Origins 0..3 consume returns 3 or 4; later origins do not.
@@ -131,8 +155,8 @@ def test_invalid_close_invalidates_only_affected_windows(tmp_path):
 
 def test_trailing_sessions_have_no_maturity(tmp_path):
     days = business_days("2024-01-01", 10)
-    series = raw_label_maturities(
-        write_raw(tmp_path, [("A", d, 100.0 + i) for i, d in enumerate(days)]), horizon=5
+    series = pinned_maturities(
+        write_raw(tmp_path, [("A", d, 100.0 + i) for i, d in enumerate(days)]), tmp_path
     )
     assert series.loc[("A", pd.Timestamp(days[4]))] == pd.Timestamp(days[9])
     for origin in range(5, 10):
@@ -145,7 +169,7 @@ def test_zero_and_missing_prices_are_invalid(tmp_path):
     rows[3] = ("A", days[3], 0.0)
     rows[4] = ("A", days[4], np.nan)
 
-    series = raw_label_maturities(write_raw(tmp_path, rows), horizon=5)
+    series = pinned_maturities(write_raw(tmp_path, rows), tmp_path)
     assert pd.isna(series.loc[("A", pd.Timestamp(days[0]))])
     assert pd.isna(series.loc[("A", pd.Timestamp(days[1]))])
 
@@ -205,7 +229,8 @@ def test_missing_processed_key_is_rejected(tmp_path):
 
     with pytest.raises(ValueError, match="missing for AAPL|absent from the raw trading calendar"):
         build_datasets(
-            DATA_DIR, maturity_policy="raw_calendar_v2", raw_calendar_path=path
+            DATA_DIR, maturity_policy="raw_calendar_v2", raw_calendar_path=path,
+            reference_calendar_path=_reference_csv(raw, tmp_path / "calendar.csv"),
         )
 
 
@@ -349,13 +374,21 @@ def _reference_csv(raw: pd.DataFrame, path: Path) -> Path:
     return path
 
 
+def _full_reference(tmp_path: Path, name: str = "full_calendar") -> pd.DatetimeIndex:
+    """Independently established calendar for the bundled dataset."""
+    raw = pd.read_csv(RAW_PATH, parse_dates=["date"])
+    return read_reference_calendar(_reference_csv(raw, tmp_path / f"{name}.csv"))
+
+
 def test_missing_single_ticker_session_is_rejected(tmp_path):
     trimmed = _raw_without(["2023-10-30"], tickers=["AAPL"])
     path = tmp_path / "raw_missing_aapl.csv"
     trimmed.to_csv(path, index=False)
 
     with pytest.raises(ValueError, match="missing for AAPL"):
-        raw_label_maturities(path, horizon=5)
+        raw_label_maturities(
+            path, horizon=5, reference_calendar=_full_reference(tmp_path)
+        )
 
 
 def test_missing_session_cannot_shift_october_23_maturity(tmp_path):
@@ -365,7 +398,9 @@ def test_missing_session_cannot_shift_october_23_maturity(tmp_path):
     trimmed.to_csv(path, index=False)
 
     with pytest.raises(ValueError, match="2023-10-30"):
-        raw_label_maturities(path, horizon=5)
+        raw_label_maturities(
+            path, horizon=5, reference_calendar=_full_reference(tmp_path)
+        )
 
     unchanged = raw_label_maturities(RAW_PATH, horizon=5)
     assert unchanged.loc[("AAPL", pd.Timestamp("2023-10-23"))] == pd.Timestamp("2023-10-30")
@@ -375,29 +410,97 @@ def test_missing_session_inside_processed_period_is_rejected(tmp_path):
     trimmed = _raw_without(["2023-06-01"], tickers=["MSFT"])
     path = tmp_path / "raw_missing_msft.csv"
     trimmed.to_csv(path, index=False)
+    calendar_path = _reference_csv(
+        pd.read_csv(RAW_PATH, parse_dates=["date"]), tmp_path / "calendar.csv"
+    )
 
     with pytest.raises(ValueError, match="missing for MSFT"):
-        raw_label_maturities(path, horizon=5)
+        raw_label_maturities(
+            path, horizon=5, reference_calendar=read_reference_calendar(calendar_path)
+        )
 
     with pytest.raises(ValueError, match="missing for MSFT"):
-        build_datasets(DATA_DIR, maturity_policy="raw_calendar_v2", raw_calendar_path=path)
+        build_datasets(
+            DATA_DIR, maturity_policy="raw_calendar_v2",
+            raw_calendar_path=path, reference_calendar_path=calendar_path,
+        )
 
 
-def test_session_missing_from_every_ticker_needs_reference_calendar(tmp_path):
-    """Documented limitation: cross-ticker union cannot see a universal gap."""
+def test_session_missing_from_every_ticker_cannot_silently_shift(tmp_path):
+    """The remaining approval blocker: a universal gap must never shift maturity."""
     raw = pd.read_csv(RAW_PATH, parse_dates=["date"])
     trimmed = _raw_without(["2023-10-30"])
     path = tmp_path / "raw_no_1030.csv"
     trimmed.to_csv(path, index=False)
 
-    # Without a reference calendar the omission is invisible and shifts maturity.
-    shifted = raw_label_maturities(path, horizon=5)
-    assert shifted.loc[("AAPL", pd.Timestamp("2023-10-23"))] == pd.Timestamp("2023-10-31")
+    # Replacement data without a verified calendar are refused outright ...
+    with pytest.raises(ValueError, match="trusted reference calendar"):
+        raw_label_maturities(path, horizon=5)
 
-    # With a validated reference calendar the same omission is detected.
+    with pytest.raises(ValueError, match="trusted reference calendar"):
+        build_datasets(DATA_DIR, maturity_policy="raw_calendar_v2", raw_calendar_path=path)
+
+    # ... and with a complete reference the omission is reported, not absorbed.
     reference = read_reference_calendar(_reference_csv(raw, tmp_path / "calendar.csv"))
     with pytest.raises(ValueError, match="missing for AAPL"):
         raw_label_maturities(path, horizon=5, reference_calendar=reference)
+
+
+def test_bundled_content_is_trusted_by_digest_not_path(tmp_path):
+    """A byte-identical copy keeps the bundled trust level; the path is irrelevant."""
+    copy = tmp_path / "renamed_copy.csv"
+    copy.write_bytes(RAW_PATH.read_bytes())
+    assert is_bundled_raw_calendar(copy)
+
+    maturities = raw_label_maturities(copy, horizon=5)
+    assert maturities.loc[("AAPL", pd.Timestamp("2023-10-23"))] == pd.Timestamp("2023-10-30")
+
+
+def test_complete_replacement_without_reference_is_rejected(tmp_path):
+    """Even a replacement holding every session needs an independent calendar."""
+    raw = pd.read_csv(RAW_PATH, parse_dates=["date"])
+    replacement = tmp_path / "replacement_complete.csv"
+    raw.assign(close=raw["close"] + 0.01).to_csv(replacement, index=False)
+    assert not is_bundled_raw_calendar(replacement)
+
+    with pytest.raises(ValueError, match="trusted reference calendar"):
+        raw_label_maturities(replacement, horizon=5)
+
+
+def test_valid_replacement_with_reference_is_accepted(tmp_path):
+    raw = pd.read_csv(RAW_PATH, parse_dates=["date"])
+    replacement_frame = raw.copy()
+    first = replacement_frame.index[0]
+    replacement_frame.loc[first, "close"] = replacement_frame.loc[first, "close"] * 1.001
+    replacement = tmp_path / "replacement.csv"
+    replacement_frame.to_csv(replacement, index=False)
+    assert not is_bundled_raw_calendar(replacement)
+
+    calendar_path = _reference_csv(raw, tmp_path / "calendar.csv")
+    bundle = build_datasets(
+        DATA_DIR, maturity_policy="raw_calendar_v2",
+        raw_calendar_path=replacement, reference_calendar_path=calendar_path,
+        test_end="2023-12-31",
+    )
+
+    assert bundle.meta["raw_calendar_identity"] == "replacement"
+    assert bundle.meta["reference_calendar_digest"] is not None
+    assert len(bundle.test) == 1020
+
+
+def test_bundled_identity_is_recorded_in_meta():
+    bundle = build_datasets(DATA_DIR, maturity_policy="raw_calendar_v2")
+    assert bundle.meta["raw_calendar_identity"] == "bundled"
+    assert bundle.meta["reference_calendar_digest"] is None
+
+    default = build_datasets(DATA_DIR)
+    assert default.meta["raw_calendar_identity"] is None
+
+
+def test_documentation_explains_the_reference_calendar_requirement():
+    doc = (REPO_ROOT / "docs" / "member3_models.md").read_text(encoding="utf-8")
+    assert "reference calendar" in doc.lower()
+    assert "--reference-calendar" in doc
 
 
 def test_original_calendar_passes_session_validation():
@@ -426,7 +529,7 @@ def test_exchange_holiday_is_not_a_missing_session(tmp_path):
 def test_weekend_is_not_treated_as_missing(tmp_path):
     days = business_days("2024-01-01", 10)
     path = write_raw(tmp_path, [("A", d, 100.0 + i) for i, d in enumerate(days)])
-    maturities = raw_label_maturities(path, horizon=5)
+    maturities = pinned_maturities(path, tmp_path)
     assert maturities.loc[("A", pd.Timestamp(days[4]))] == pd.Timestamp(days[9])
 
 
@@ -463,7 +566,7 @@ def test_missing_future_close_invalidates_windows_without_shifting(tmp_path):
     closes[10] = np.nan  # invalidates returns 10 and 11
     path = write_raw(tmp_path, [("A", d, c) for d, c in zip(days, closes)])
 
-    maturities = raw_label_maturities(path, horizon=5)
+    maturities = pinned_maturities(path, tmp_path)
     # Windows consuming return 10 or 11 are invalidated ...
     for origin in range(5, 11):
         assert pd.isna(maturities.loc[("A", pd.Timestamp(days[origin]))])
@@ -479,7 +582,7 @@ def test_invalid_price_does_not_move_maturity(tmp_path):
     closes[12] = -5.0
     path = write_raw(tmp_path, [("A", d, c) for d, c in zip(days, closes)])
 
-    maturities = raw_label_maturities(path, horizon=5)
+    maturities = pinned_maturities(path, tmp_path)
     assert maturities.loc[("A", pd.Timestamp(days[0]))] == pd.Timestamp(days[5])
     assert maturities.loc[("A", pd.Timestamp(days[5]))] == pd.Timestamp(days[10])
 

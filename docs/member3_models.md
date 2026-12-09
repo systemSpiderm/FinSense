@@ -97,6 +97,39 @@ evaluated sample keys, it is opt-in and must be versioned separately in any futu
 report. Future prices are used only to determine completeness; they never enter
 feature tensors or scalers.
 
+**Trusted session calendar.** Maturity is counted on an expected session
+sequence, so that calendar must be trustworthy. There are two cases:
+
+* **Bundled dataset (default).** `data/raw/market_ohlcv_raw.csv` is recognised by
+  its content digest (`BUNDLED_RAW_CALENDAR_SHA256`, computed over LF-normalised
+  bytes so checkouts agree). Its own session union is accepted, which is why the
+  default run needs no extra argument. Trust follows the bytes, not the path: a
+  modified copy is not the bundled dataset.
+* **Replacement OHLCV data.** Any other file — a copy with a session removed, a
+  corrected re-download, a different vendor export — must be accompanied by an
+  independently established reference calendar. The union of the replacement
+  file's own dates is never treated as proof of completeness.
+
+A trusted reference calendar must:
+
+1. come from a source independent of the OHLCV file being validated (for example
+   an exchange session list), not from that file's own dates;
+2. be a CSV with a `date` column of unique ISO dates, no weekends, no duplicates;
+3. cover every session present in the OHLCV file, and preferably extend at least
+   five sessions past the last forecast origin so the final labels can mature —
+   sessions missing from the reference simply remain immature and are excluded.
+
+```bash
+python src/train.py --model finsense_vol --maturity-policy raw_calendar_v2 \
+  --raw-calendar path/to/replacement_ohlcv.csv \
+  --reference-calendar path/to/exchange_sessions.csv
+```
+
+The digest of the reference calendar is stored in the checkpoint
+(`reference_calendar_digest`) together with `raw_calendar_identity`
+(`bundled` or `replacement`), and inference refuses to run without a matching
+`--reference-calendar`. The historical `processed_v1` replay is unaffected.
+
 **Scaling.** Feature and target statistics are fitted on training rows only and
 stored in the checkpoint.
 
