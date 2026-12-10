@@ -46,4 +46,4 @@ Gate-only consumers can set `attention_arrays` to null and supply the file in `g
 
 ## Course materials and final status
 
-The [course report](final_report.pdf), [presentation with speaker notes](presentation.pptx) and [completion record](member5_completion.md) use the same corrected archive. The completion record lists upstream interface limitations and GitHub publication status. See the [Phase 4 handover](phase5_handover.md) for the evaluation protocol.
+The [course report](final_report.pdf), [presentation with speaker notes](Presentation_Group21.pptx) and [completion record](member5_completion.md) use the same corrected archive. The completion record lists upstream interface limitations and GitHub publication status. See the [Phase 4 handover](phase5_handover.md) for the evaluation protocol.

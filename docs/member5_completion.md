@@ -9,7 +9,7 @@ The final ZIP contains the revised report and slides, the accepted historical da
 | Item | Location | Contents |
 |---|---|---|
 | Course report | [PDF](final_report.pdf) · [Editable text](final_report.md) | Seven pages with research questions, chronological splits, uncertainty, ablations, event study, backtests, limitations and sources |
-| Presentation | [PowerPoint](presentation.pptx) | Fourteen slides based on the supplied EconGym master. Each slide has an English presenter note, speaking time and evidence reference. |
+| Presentation | [PowerPoint](Presentation_Group21.pptx) | Fourteen slides based on the supplied EconGym master. Each slide has an English presenter note, speaking time and evidence reference. |
 | Historical dashboard | [Entry point](../app/streamlit_app.py) · [Walkthrough](member5_dashboard.md) · [Dependencies](../app/requirements.txt) | Seven pages covering market history, sentiment decay, forecasts, evaluation, ablations, portfolios and model diagnostics |
 | Event study | [Figure](figures/nvda_2023-05-25.png) · [Export script](../src/visualize_attention.py) | Attention, market gate and eligible headlines for the same stock, forecast origin, model and seed |
 | Review ZIP | [Portable bundle on PR #5](https://github.com/systemSpiderm/FinSense/blob/feature/member-5-demo/delivery/FinSense-Member5.zip) | Runnable dashboard, corrected archive, required data, course materials, dashboard tests and a short start guide |
@@ -93,7 +93,7 @@ The material revision is `b6c36ad131c2f2de9dd443ac879c5eb60d4995a7` on PR #5 aga
 | `README.md` | Section 2 describes the gate as mixing learned representations and attention as temporal pooling. Both languages distinguish session weights from evidence of headline causality. |
 | `docs/final_report.md` | Page 2 identifies the replacement count, experimental three-session half-life and pinned FinBERT revision. Page 5 identifies the four May 24 headlines, including a preview, and May 25 as their first eligible session. Page 7 distinguishes the archive, reviewed materials and subsequent revision, with the original 1,010-observation sample. |
 | `docs/final_report.pdf` | Regenerated and checked all seven A4 pages. Verified the requested text on pages 2, 5 and 7. |
-| `docs/presentation.pptx` | Slide 2 qualifies the volatility label. Slides 11 and 12 identify the two forecast origins and first eligible session. Slide 13 preserves the original screenshot and adds three 41-point values. Slide 14 displays the conclusion about inconsistent sentiment gains and unreliable direction prediction. |
+| `docs/Presentation_Group21.pptx` | Slide 2 qualifies the volatility label. Slides 11 and 12 identify the two forecast origins and first eligible session. Slide 13 preserves the original screenshot and adds three 41-point values. Slide 14 displays the conclusion about inconsistent sentiment gains and unreliable direction prediction. |
 | `tests/test_dashboard_producer.py` | Four cases exercise receipts, manifest, row identity and the Streamlit diagnostics page. |
 | `docs/member5_dashboard.md` | Documents the verified Unicode path and optional channels. |
 | `docs/member5_completion.md` | Records the revision identities, validation results and limitations. |
